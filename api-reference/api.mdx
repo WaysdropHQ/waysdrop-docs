@@ -151,6 +151,7 @@ See [Money & currencies](/get-started/money-and-currencies).
 | 16  | `GET`    | `/api/account`                    | Corridor currency & store profile summary           |
 | 17  | `GET`    | `/api/exchange-rate`              | FX rate between two ISO 4217 codes                  |
 | 18  | `GET`    | `/api/convert`                    | Convert amount between two currencies               |
+| 19  | `POST`   | `/api/deliveries/:deliveryId/collection-link` | Send the pickup contact a new link to confirm the courier's code |
 
 ---
 
@@ -666,8 +667,8 @@ Optional query: `?currency=NGN` — display-only override for `*Display` fields 
 | `payOnDelivery`              | boolean     | No             | Collect package value at door (mutually exclusive with `payPackageValue`)          |
 | `podRemitTo`                 | enum        | If POD         | `MY_WALLET` or `COURIER_WALLET`                                                    |
 | `currency`                   | string      | No (body)      | Display-only override (same as `?currency=`)                                       |
-| `requireCollectionProofCode` | boolean     | No             | Default `true`                                                                     |
-| `requireDeliveryProofCode`   | boolean     | No             | Default `true`                                                                     |
+| `requireCollectionProofCode` | boolean     | No             | Default `true`. The courier shows a code at pickup; your pickup contact confirms it ([how it works](#pickup-confirmation)) |
+| `requireDeliveryProofCode`   | boolean     | No             | Default `true`. The recipient gives the courier a code at the door (unchanged)     |
 | `link3rdPartyByContactInfo`  | boolean     | No             | Default `false`                                                                    |
 
 **Courier selection notes:**
@@ -687,6 +688,15 @@ Optional query: `?currency=NGN` — display-only override for `*Display` fields 
 When `deliveryFeePayer` is `RECIPIENT` or `SPLIT`, the customer may receive their own checkout link (`deliveryFee.recipient.checkoutUrl`). Courier matching starts only when `matchingEligible: true`.
 
 Full flag matrix: [PARTNER_API_INTEGRATION.md](./partner/PARTNER_API_INTEGRATION.md#payment-flags-reference).
+
+<a id="pickup-confirmation"></a>
+
+**Pickup confirmation and delivery codes.** The two flags are independent, and both default to `true`.
+
+- `requireCollectionProofCode` (pickup). The **courier** shows a 4-digit code and a QR on their screen. The person handing over the package (the pickup contact) types the code or scans the QR before the courier leaves with it. We send the pickup contact a link by SMS or email, so they need no app or login. If the pickup has no usable phone or email, we use your account's phone and email. If those are missing too, no link goes out and the courier confirms with a photo instead, which our team reviews. The delivery is never stuck. You no longer give the courier a code: `proofCode` in the `delivery.awaiting.collection` webhook and `proofs[].code` in [Get delivery](#12-get-delivery) are `null` for a courier pickup. With `false`, there is no code, no link and no message; the courier completes the pickup as before.
+- `requireDeliveryProofCode` (drop-off). Unchanged: the recipient reads their code to the courier at the door. Ignored when `payOnDelivery` is `true`.
+
+Send a working `originContactPhone` or `originContactEmail` for the pickup contact (they default to your account's) so the link reaches them. If they did not get it, [send a new one](#19-resend-the-pickup-link).
 
 ### Sample — standard request
 
@@ -904,7 +914,7 @@ Must belong to the API key owner.
 | ----------------------- | ------------------- | ----------------------------------------------- |
 | `origin`, `destination` | Address             | Full address rows                               |
 | `deliverySteps`         | array               | Visible steps: `step`, `active`, `updatedAt`    |
-| `proofs`                | array               | Proof records; `code` is **null** until scanned |
+| `proofs`                | array               | Proof records; `code` is **null** until scanned, and always **null** for a courier pickup (`COLLECTION`): the courier shows that code |
 | `fleetType`             | object              | `{ id, name, icon }`                            |
 | `p2pDelivery`           | object              | Linked P2P row                                  |
 | `courier`               | object \| undefined | Present when a courier is assigned              |
@@ -1279,6 +1289,48 @@ JWT clients may also use `GET /currency/rate` with the same query params.
     }
 }
 ```
+
+---
+
+## 19. Resend the pickup link
+
+`POST /api/deliveries/:deliveryId/collection-link`
+
+Sends the pickup contact a new link (SMS, WhatsApp or email, whichever they have) to confirm the courier's code with no app. The previous link stops working. Use it when the contact did not get the link or lost it. Send no body.
+
+Your own deliveries only. Limits: once a minute and 5 times a day per pickup. This route is billable, like the other delivery routes, and needs a secret key.
+
+### Path params
+
+| Param        | Type | Description         |
+| ------------ | ---- | ------------------- |
+| `deliveryId` | UUID | Your delivery's id  |
+
+### Success — `200 OK`
+
+```json
+{
+    "success": true,
+    "message": "Pickup link sent",
+    "data": {
+        "sentTo": ["SMS", "EMAIL"],
+        "expiresAt": "2026-12-08T09:30:00.000Z"
+    }
+}
+```
+
+`sentTo` lists where the link went (`SMS`, `WHATSAPP`, `EMAIL`). Ignore a value you do not know.
+
+### Errors
+
+Switch on `details.code`.
+
+| Status | `details.code`               | When                                                                                                                                                      |
+| ------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `404`  | `DELIVERY_NOT_FOUND`         | Not one of your deliveries                                                                                                                                |
+| `409`  | `COLLECTION_NOT_READY`       | No courier has the delivery yet. The link is sent automatically once one does                                                                              |
+| `409`  | `COLLECTION_LINK_NOT_NEEDED` | Nothing to send. `details.reason` is `FINISHED` (pickup done or closed), `NO_LINK_USED` (no code is needed, or it is confirmed in the app) or `NO_CONTACT` |
+| `429`  | `COLLECTION_LINK_LIMIT`      | Too soon or too many today. `details.retryAfterSec` says how long to wait                                                                                  |
 
 ---
 

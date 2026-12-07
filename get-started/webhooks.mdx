@@ -269,6 +269,7 @@ Fired when a customer completes payment via **`POST /api/payments/checkout`**. T
         "origin": {},
         "destination": {},
         "proofCode": "string | null",
+        "collectionConfirmation": "COURIER_SHOWS_CODE | COURIER_ENTERS_CODE | BUYER_SHOWS_CODE | NONE",
         "orderId": "uuid",
         "storeProfileId": "uuid",
         "p2pDeliveryId": "uuid",
@@ -277,6 +278,19 @@ Fired when a customer completes payment via **`POST /api/payments/checkout`**. T
     }
 }
 ```
+
+At pickup the **courier** holds the code. They show it, and the person handing over the package types or scans it. There is no code for you to give, so `proofCode` is `null` for a courier pickup. It is a string only when the buyer collects (`BUYER_SHOWS_CODE`): then it is the code the buyer shows the store.
+
+`collectionConfirmation` says who confirms what:
+
+| Value                 | Meaning                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| `COURIER_SHOWS_CODE`  | The courier shows a code and the pickup contact confirms it. They get a link by SMS or email, no app needed |
+| `COURIER_ENTERS_CODE` | The courier types a warehouse code (orders shipped from a Waysdrop warehouse)           |
+| `BUYER_SHOWS_CODE`    | The buyer collects: they show a code and the store confirms it                          |
+| `NONE`                | No code is needed (`requireCollectionProofCode: false`)                                  |
+
+Treat a value you do not know as nothing to do. If the contact did not get their link, [send a new one](/api-reference/api#19-resend-the-pickup-link).
 
 ### delivery.collected
 
