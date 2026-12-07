@@ -436,9 +436,9 @@ Extends route fields with shipment details:
 | `costs.fleet`            | string/number  | Fleet surcharge                                                |
 | `costs.insurance`        | string/number  | `0` for API estimates                                          |
 | `costs.surcharge`        | string/number  | Slot/condition surcharges                                      |
-| `costs.serviceFee`       | string/number  | Platform service fee on declared value                         |
-| `costs.deliverySubtotal` | string/number  | Subtotal before service fee                                    |
-| `costs.total`            | string/number  | **Amount charged** (min ₦1,500 total before service fee logic) |
+| `costs.serviceFee`       | string/number  | Always `0`: API deliveries pay no service fee                  |
+| `costs.deliverySubtotal` | string/number  | Delivery price                                                 |
+| `costs.total`            | string/number  | **Amount charged** (minimum ₦1,500)                            |
 | `breakdown`              | object         | Human-readable charge lines (nullable fields)                  |
 | `courierPricingRule`     | object \| null | Set when courier route rule applies                            |
 
@@ -457,9 +457,9 @@ Extends route fields with shipment details:
             "fleet": "800",
             "insurance": "0",
             "surcharge": "0",
-            "serviceFee": "250",
+            "serviceFee": "0",
             "deliverySubtotal": "4500",
-            "total": "4750"
+            "total": "4500"
         },
         "breakdown": {
             "baseCharge": "Base distance charge for 18.40km",
@@ -494,12 +494,12 @@ Extends route fields with shipment details:
 | --------------- | -------------- | -------- | ---------------------------------------------------------------------------------- |
 | `name`          | string         | Yes      | Package name                                                                       |
 | `quantity`      | integer        | Yes      | Item count                                                                         |
-| `value`         | number         | Yes      | Declared value (native units; pair with `inputCurrency` when not corridor default) |
+| `value`         | number         | No       | Declared value of one unit, in `inputCurrency`. Absent = 0; on edit, `0` clears it |
 | `inputCurrency` | string         | No       | ISO 4217 currency of `value` on create/edit                                        |
 | `currency`      | string (query) | No       | ISO 4217 display override for `valueDisplay` on the response                       |
 | `size`          | enum           | Yes      | `SMALL` (≈2 kg), `MEDIUM` (≈7 kg), `LARGE` (≈15 kg)                                |
 | `packageType`   | string         | No       | Category label                                                                     |
-| `description`   | string         | No       | Max 128 chars                                                                      |
+| `description`   | string \| null | No       | Max 128 chars. On edit, `null` clears it                                           |
 | `image`         | string (URL)   | No       | HTTPS URL; host must be `cdn.waysdrop.com`                                         |
 
 ```json
