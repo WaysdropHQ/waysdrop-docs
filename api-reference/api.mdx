@@ -676,7 +676,7 @@ Optional query: `?currency=NGN` — display-only override for `*Display` fields 
 | `paymentMethodType`          | enum        | No             | `WALLET` (default) or `CHECKOUT`                                                   |
 | `callbackUrl`                | string      | No             | Post-payment redirect when using `CHECKOUT` (allowed origin; server appends `ref`) |
 | `payPackageValue`            | boolean     | No             | Charge declared package value upfront with creator share                           |
-| `payOnDelivery`              | boolean     | No             | Collect package value at door (mutually exclusive with `payPackageValue`)          |
+| `payOnDelivery`              | boolean     | No             | Collect package value at door (mutually exclusive with `payPackageValue`). Over the limit (USD 10,000 per drop-off by default): `422 POD_UNAVAILABLE`, see [Errors](/get-started/errors) |
 | `podRemitTo`                 | enum        | If POD         | `MY_WALLET` or `COURIER_WALLET`                                                    |
 | `currency`                   | string      | No (body)      | Display-only override (same as `?currency=`)                                       |
 | `requireCollectionProofCode` | boolean     | No             | Default `true`                                                                     |

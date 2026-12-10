@@ -129,6 +129,8 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 | `payment.refunded`            | `payment`          | A refund was processed                                     |
 | `ping`                        | `ping`             | A test event you requested                                 |
 
+If your account is a store, its key also receives `order.*` events for the store's orders. `order.cancelled` is also sent when a pay on delivery order that the buyer refused at the door (or didn't pay) is back with the store or the Waysdrop warehouse. The legacy body then has `canceledBy: "REFUSED_AT_DOOR"` and `refusalReason` (`REFUSED` or `DID_NOT_PAY`); a v2 event has the earlier status in `data.previous.status`. Nothing is sent at the refusal itself, only once the goods are back.
+
 A delivery ends with exactly one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed`, by how many of its drop-offs were completed (a single-drop delivery gets `delivered` or `failed`). The stop events and `delivery.plan.changed` are sent for every delivery created with [`POST /api/deliveries`](/get-started/multi-stop-deliveries) or `POST /api/request`, one per stop as it happens. Legacy-format endpoints get none of the stop events; they get `delivery.delivered` at the end in all three cases, with `outcome` (`ALL`, `SOME` or `NONE`).
 
 ### Delivery object
