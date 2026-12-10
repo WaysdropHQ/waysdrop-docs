@@ -124,6 +124,8 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 | `payment.refunded`            | `payment`          | A refund was processed                                     |
 | `ping`                        | `ping`             | A test event you requested                                 |
 
+If your account is a store, its key also receives `order.*` events for the store's orders. `order.cancelled` is also sent when a pay on delivery order that the buyer refused at the door (or didn't pay) is back with the store or the Waysdrop warehouse. The legacy body then has `canceledBy: "REFUSED_AT_DOOR"` and `refusalReason` (`REFUSED` or `DID_NOT_PAY`); a v2 event has the earlier status in `data.previous.status`. Nothing is sent at the refusal itself, only once the goods are back.
+
 The schema also lists `delivery.partially_delivered`, `delivery.stop.arrived`, `delivery.stop.completed`, `delivery.stop.failed` and `delivery.plan.changed`. Those belong to multi-stop deliveries, which the Partner API does not create, so you will not receive them.
 
 ### Delivery object
