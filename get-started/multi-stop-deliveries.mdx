@@ -1,0 +1,357 @@
+---
+title: "Multi-stop deliveries"
+description: "Quote and book one delivery with up to 10 pickups and 20 drop-offs, step by step, with curl and Node examples"
+---
+
+One multi-stop delivery is **one courier** visiting up to **10 pickups and 20 drop-offs** (21 stops in all). Each package is collected at one pickup and delivered at one drop-off, and each drop-off has its own recipient, its own delivery code and, if you want, its own pay on delivery.
+
+The flow has three calls:
+
+1. **Save the packages** with `POST /api/package`. A package is priced by its weight.
+2. **Quote** with `POST /api/deliveries/quote`. This is free and creates nothing but the quote.
+3. **Book** with `POST /api/deliveries`, from the quote or straight from the stops.
+
+All three need a **secret key** (`wsp_live_…` or `wsp_staging_…`). Paying from your merchant wallet also needs the key's **`wallet:spend`** scope. The examples use staging: `https://staging-api.waysdrop.com`.
+
+The Node examples use the official SDK, version 2.1.0 or later:
+
+```bash
+npm install @waysdrop/sdk
+```
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { WaysdropClient, minorUnits, parseMinorUnits } from "@waysdrop/sdk";
+
+const client = new WaysdropClient({ apiKey: process.env.WAYSDROP_SECRET_KEY! });
+```
+
+## 1. Save the packages
+
+A package has a name, a quantity and the weight of **one unit** as `{ value, unit }`. There is no package `size`: sending one is `400 PACKAGE_SIZE_REMOVED`.
+
+| `unit` | Meaning                              |
+| ------ | ------------------------------------ |
+| `kg`   | Kilograms                            |
+| `g`    | Grams                                |
+| `lb`   | Pounds                               |
+| `t`    | Metric tonnes (1 t = 1000 kg)        |
+| `l`    | Litres, counted as 0.98 kg per litre |
+
+`value` is above 0 with at most 5 decimal places. Send it as a decimal string (`"2.5"`) so it is never rounded on the way.
+
+<CodeGroup>
+
+```bash curl
+curl -X POST https://staging-api.waysdrop.com/api/package \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Running shoes", "quantity": 1, "weight": { "value": "1.2", "unit": "kg" } }'
+```
+
+```typescript Node
+const shoes = await client.createOrUpdatePackage({
+    name: "Running shoes",
+    quantity: 1,
+    weight: { value: "1.2", unit: "kg" },
+});
+const rice = await client.createOrUpdatePackage({
+    name: "Rice, 25 kg bag",
+    quantity: 2,
+    weight: { value: "25", unit: "kg" },
+});
+```
+
+</CodeGroup>
+
+The answer carries the package `id`, `weight` (kg, as a decimal string) and `weightDetail` (the weight as you entered it). Weight errors: `400 PACKAGE_WEIGHT_INVALID` (`details.field` `weight`, `weight.unit` or `weight.value`) and `422 PACKAGE_TOO_HEAVY` (one unit is over the platform limit, `details.maxKg`).
+
+## 2. Quote
+
+Name each pickup and each package with your own `ref` (letters, digits, `_` and `-`, up to 40 characters, unique in the request). Each drop-off lists the package refs it receives.
+
+<CodeGroup>
+
+```bash curl
+curl -X POST https://staging-api.waysdrop.com/api/deliveries/quote \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "pickups": [
+      {
+        "ref": "shop",
+        "address": { "address": "12 Allen Avenue, Ikeja, Lagos" },
+        "packages": [
+          { "ref": "shoes", "packageId": "SHOES_PACKAGE_ID" },
+          { "ref": "rice", "packageId": "RICE_PACKAGE_ID" }
+        ]
+      }
+    ],
+    "dropoffs": [
+      {
+        "address": { "address": "45 Admiralty Way, Lekki, Lagos" },
+        "recipient": { "name": "Ada Obi", "phone": "+2348000000000" },
+        "packageRefs": ["shoes"]
+      },
+      {
+        "address": { "address": "7 Awolowo Road, Ikoyi, Lagos" },
+        "recipient": { "name": "Tunde Bello", "phone": "+2348000000001" },
+        "packageRefs": ["rice"],
+        "payOnDelivery": { "amount": { "amountMinor": "1500000", "currency": "NGN" } }
+      }
+    ]
+  }'
+```
+
+```typescript Node
+const quote = await client.quoteMultiStopDelivery({
+    pickups: [
+        {
+            ref: "shop",
+            address: { address: "12 Allen Avenue, Ikeja, Lagos" },
+            packages: [
+                { ref: "shoes", packageId: shoes.id },
+                { ref: "rice", packageId: rice.id },
+            ],
+        },
+    ],
+    dropoffs: [
+        {
+            address: { address: "45 Admiralty Way, Lekki, Lagos" },
+            recipient: { name: "Ada Obi", phone: "+2348000000000" },
+            packageRefs: ["shoes"],
+        },
+        {
+            address: { address: "7 Awolowo Road, Ikoyi, Lagos" },
+            recipient: { name: "Tunde Bello", phone: "+2348000000001" },
+            packageRefs: ["rice"],
+            // NGN 15,000.00 for the goods, collected before hand-over.
+            payOnDelivery: { amount: minorUnits(1_500_000n, "NGN") },
+        },
+    ],
+});
+
+console.log(quote.quoteId, quote.expiresAt);
+console.log(parseMinorUnits(quote.total)); // 750000n: NGN 7,500.00
+```
+
+</CodeGroup>
+
+The answer (shortened):
+
+```json
+{
+    "success": true,
+    "message": "Delivery quoted successfully",
+    "data": {
+        "quoteId": "0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c01",
+        "expiresAt": "2026-12-10T10:15:00.000Z",
+        "currency": "NGN",
+        "routeType": "INTER_CITY",
+        "plan": {
+            "stops": [
+                { "ref": "p0", "position": 0, "kind": "PICKUP", "inputRef": "shop", "address": { "addressLine1": "12 Allen Avenue", "lat": 6.6018, "lng": 3.3515 }, "serviceS": 300, "packageIds": ["…", "…"] },
+                { "ref": "d1", "position": 1, "kind": "DROPOFF", "pickupRefs": ["p0"], "feeShare": { "amountMinor": "312500", "currency": "NGN" }, "serviceS": 180, "packageIds": ["…"] },
+                { "ref": "d0", "position": 2, "kind": "DROPOFF", "pickupRefs": ["p0"], "feeShare": { "amountMinor": "437500", "currency": "NGN" }, "serviceS": 180, "packageIds": ["…"] }
+            ],
+            "totalDistanceM": 27000,
+            "etaS": 3780,
+            "degraded": false
+        },
+        "priceLines": [
+            { "code": "DISTANCE", "label": "Distance", "amount": { "amountMinor": "650000", "currency": "NGN" } },
+            { "code": "EXTRA_STOPS", "label": "Extra stops", "amount": { "amountMinor": "100000", "currency": "NGN" } }
+        ],
+        "total": { "amountMinor": "750000", "currency": "NGN" },
+        "perStopShare": [
+            { "ref": "d0", "amount": { "amountMinor": "437500", "currency": "NGN" } },
+            { "ref": "d1", "amount": { "amountMinor": "312500", "currency": "NGN" } }
+        ],
+        "courier": { "matching": "ANYONE", "courierProfileIds": [] },
+        "feePayer": { "payer": "CREATOR", "creatorDue": { "amountMinor": "750000", "currency": "NGN" }, "recipientDue": { "amountMinor": "0", "currency": "NGN" } }
+    }
+}
+```
+
+- **Money** is `{ amountMinor, currency }`: an integer number of minor units, as a string. `"750000"` NGN is ₦7,500.00. Parse it as an integer (`BigInt` in JavaScript), never as a float. Every amount is in the first pickup's currency.
+- **Stop refs.** `p0`, `p1`, … are your `pickups[0]`, `pickups[1]`, …; `d0`, `d1`, … are your `dropoffs[0]`, `dropoffs[1]`, …. A pickup also echoes your own `ref` as `inputRef`.
+- **Order.** Stops are put in the shortest order that still collects every package before it is dropped (`plan.stops[].position`). Send `keepOrder: true` to keep yours: every pickup as listed, then every drop-off as listed.
+- **Price.** Your own delivery pricing applies and there is no service fee. `perStopShare` gives each drop-off's share; the shares add up to `total`.
+- **Validity.** The quote is bound to the API key that asked for it and expires after **15 minutes**. Editing one of its packages makes it stale.
+
+## 3. Book
+
+Send the `quoteId` to pay exactly the quoted price. Every booking needs an **`Idempotency-Key`**: make one per booking (a UUID), store it with your order, and send the same key on every retry. A retry with the same key and body returns the first answer (header `Idempotent-Replayed: true`) and never charges twice.
+
+<CodeGroup>
+
+```bash curl
+curl -X POST https://staging-api.waysdrop.com/api/deliveries \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: 6f2b8c1e-4a7d-4d1b-9f3e-2c5a7b9d0e11" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "quoteId": "0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c01",
+    "payment": { "method": "WALLET" },
+    "externalReference": "order-48291"
+  }'
+```
+
+```typescript Node
+const booked = await client.createMultiStopDelivery(
+    {
+        quoteId: quote.quoteId,
+        payment: { method: "WALLET" },
+        externalReference: "order-48291",
+    },
+    { idempotencyKey: order.waysdropIdempotencyKey }, // a randomUUID() you saved with the order
+);
+
+if (booked.payment?.status === "PENDING") {
+    // CHECKOUT: send the customer to booked.payment.checkoutUrl
+}
+console.log(booked.delivery.trackingId);
+```
+
+</CodeGroup>
+
+The answer is **`201 Created`**:
+
+| Field       | What it is                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `engine`    | `V2`                                                                                                         |
+| `delivery`  | The delivery as `GET /api/deliveries/:deliveryId` returns it, with `stops` in the courier's visiting order   |
+| `payment`   | `status` `PAID` (wallet) or `PENDING` (hosted checkout, with `checkoutUrl`), `due`, and for `WALLET` the `debits` per wallet. `null` when `externalReference` matched a delivery you already made |
+| `recipient` | `{ status, amount, checkoutUrl }` when the recipient pays (`feePayer` `RECIPIENT` or `SPLIT`), else `null`  |
+
+### Book without a quote
+
+Send the same `pickups` and `dropoffs` (and options) instead of `quoteId`; they are priced in the same call. Do not send both: a `quoteId` with stops, or with any option the quote fixed (`keepOrder`, `fleetTypeId`, `urgency`, `slot`, `timeZone`, `feePayer`, `courier`), is `400 STOPS_INVALID_INPUT`.
+
+### Paying
+
+| `payment`                                     | What happens                                                                                       |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `{ "method": "WALLET" }`                      | Your merchant wallet is debited before the answer; the courier search starts at once. Needs the `wallet:spend` scope. |
+| `{ "method": "WALLET", "walletCurrency": "GHS" }` | Paid from that merchant wallet, converted at the live rate. Without it, your merchant wallets are pooled, the delivery's currency first. |
+| `{ "method": "CHECKOUT" }`                    | Returns a hosted payment link (`payment.checkoutUrl`); add `callbackUrl` for where it returns. The courier search starts once it is paid. |
+
+**Who pays the fee** is the stops' `feePayer`: `CREATOR` (you, the default), `RECIPIENT` (the recipient pays through their own link before a courier is searched) or `SPLIT` (half each; the odd minor unit is yours). `RECIPIENT` and `SPLIT` need exactly one drop-off, with a recipient phone.
+
+## Delivery codes and phones
+
+Each drop-off is completed only with its recipient's **4-digit delivery code**. The code goes to the drop-off's phone (`recipient.phone`, else `address.contactPhone`) or to the Waysdrop app of the account with that phone. So:
+
+- **With codes on** (`requireDeliveryProofCode` omitted or `true`), **every** drop-off needs a phone.
+- **With pay on delivery** on any drop-off, codes stay on for every drop-off: `requireDeliveryProofCode: false` is then ignored (it is not an error).
+- **With `requireDeliveryProofCode: false`** and no pay on delivery, drop-offs can go without a phone; the courier completes them without a code.
+
+A drop-off that needs a code and has no phone is refused before anything is charged:
+
+```json
+{
+    "statusCode": 422,
+    "message": "Add the recipient's phone number. They need it to get the delivery code.",
+    "details": {
+        "code": "RECIPIENT_PHONE_REQUIRED",
+        "field": "dropoffs[1].recipient.phone",
+        "reason": "DROP_CODE_UNREACHABLE"
+    }
+}
+```
+
+`details.field` names the first such drop-off in your request order. The quote route does not know your code setting yet (it comes with the booking), so it checks only pay-on-delivery drop-offs; the booking checks them all, with a `quoteId` too.
+
+<CodeGroup>
+
+```typescript Node
+import { RecipientPhoneRequiredError } from "@waysdrop/sdk";
+
+try {
+    await client.createMultiStopDelivery(body, { idempotencyKey });
+} catch (err) {
+    if (err instanceof RecipientPhoneRequiredError) {
+        // err.dropoffIndex is 1 here; ask for that recipient's phone.
+    }
+    throw err;
+}
+```
+
+</CodeGroup>
+
+## One courier per delivery
+
+One delivery is carried by one courier. A drop-off may name its own `fleetTypeId`, `urgency` (with `slot` when `SCHEDULED`) or `courier`, but only if every drop-off ends up with the same ones. Otherwise:
+
+```json
+{ "statusCode": 400, "details": { "code": "STOPS_INVALID_INPUT", "field": "dropoffs", "reason": "COURIERS_DIFFER" } }
+```
+
+`reason` is `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`. To send drop-offs with different vehicles, times or couriers, quote and book them as **separate deliveries**.
+
+`courier` chooses who may take it: `{ "mode": "ANYONE" }` (default), `{ "mode": "SAVED" }` (your saved couriers, or `courierProfileIds` for some of them), `{ "mode": "COMPANY", "companyProfileId": "…" }`, or `{ "mode": "SPECIFIC", "courierProfileId": "…" }`. `SAVED` and `SPECIFIC` open to every courier after 2 hours when nobody named takes it.
+
+## Pay on delivery
+
+`dropoffs[i].payOnDelivery` makes the courier collect the price of the goods from that recipient before handing them over:
+
+```json
+{ "payOnDelivery": { "amount": { "amountMinor": "1500000", "currency": "NGN" }, "remitTo": "MY_WALLET" } }
+```
+
+- `amount` is the goods only (never the delivery fee), in the quote's currency, in minor units.
+- `remitTo` `MY_WALLET` (default) pays it to your wallet; `COURIER_WALLET` pays the courier and needs exactly one chosen courier. If someone else delivers it, the money goes to your wallet.
+- A pay-on-delivery drop-off always needs a phone and always uses its code.
+- It cannot be set up (`422 POD_UNAVAILABLE`, `details.reason`) under the minimum, over your API limits, or when the chosen courier cannot take it.
+
+## Track the delivery
+
+`GET /api/deliveries/:deliveryId` returns the delivery with `engine: "V2"`, its `stops` in the courier's visiting order, `planVersion` and `outcome`:
+
+```json
+{
+    "engine": "V2",
+    "status": "DELIVERED",
+    "outcome": "SOME",
+    "stops": [
+        { "object": "delivery_stop", "sequence": 0, "kind": "PICKUP", "status": "COMPLETED", "…": "…" },
+        { "object": "delivery_stop", "sequence": 2, "kind": "DROPOFF", "status": "COMPLETED", "…": "…" },
+        { "object": "delivery_stop", "sequence": 1, "kind": "DROPOFF", "status": "FAILED", "failedReason": "RECIPIENT_UNREACHABLE", "…": "…" }
+    ]
+}
+```
+
+`status` is the delivery as a whole and becomes `DELIVERED` once every drop-off has ended; `outcome` says how many were completed (`ALL`, `SOME` or `NONE`). `GET /api/deliveries` lists each delivery with `engine` and `stopCount`.
+
+**Webhooks** (v2-format endpoints) tell you as it happens: `delivery.stop.arrived`, `delivery.stop.completed` and `delivery.stop.failed` for each stop ([stop object](/get-started/webhooks#stop-object)), `delivery.plan.changed` when the order changes, and one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed` at the end. See [Webhooks](/get-started/webhooks).
+
+## Errors
+
+Errors on `/api/*` use the [error envelope](/get-started/errors); the machine code is `details.code`, with `details.field` or `details.reason` where they help.
+
+| Status | `details.code` | When | What to do |
+| ------ | -------------- | ---- | ---------- |
+| `400` | `STOPS_INVALID_INPUT` | A rule across fields is broken (`details.field`, `details.reason`): a `quoteId` with stops, drop-offs that need different couriers, `RECIPIENT`/`SPLIT` without one drop-off with a phone, `callbackUrl` with `WALLET`, `includeOnTheWay` sent | Fix the field named |
+| `400` | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` | Booking without a key, or a malformed one | Send a UUID |
+| `400` | `PACKAGE_SIZE_REMOVED`, `PACKAGE_WEIGHT_INVALID` | Saving a package with `size`, or a bad weight | Send `weight: { value, unit }` |
+| `402` | `INSUFFICIENT_FUNDS` | The merchant wallet cannot cover it; nothing was charged | Top up, or use `CHECKOUT` |
+| `403` | `API_KEY_SCOPE_REQUIRED` | `WALLET` with a key without `wallet:spend` | Enable the scope on the key |
+| `404` | `QUOTE_NOT_FOUND` | Unknown quote, or one made with another key | Quote again with this key |
+| `409` | `QUOTE_CONSUMED` | The quote already made a delivery | Read that delivery, or quote again |
+| `409` | `QUOTE_STALE` | A package or the slot changed after the quote | Quote again |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | The key was used with a different body | Use a new key for a new booking |
+| `409` | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | The first request with this key is still running | Retry after `Retry-After` with the same key |
+| `410` | `QUOTE_EXPIRED` | The quote is older than 15 minutes | Quote again |
+| `422` | `RECIPIENT_PHONE_REQUIRED` | A drop-off that needs its code has no phone | Add `recipient.phone`, or `requireDeliveryProofCode: false` |
+| `422` | `TOO_MANY_STOPS`, `PACKAGE_REFS_INVALID`, `PACKAGE_NOT_FOUND` | Over 21 stops; a package not collected once and delivered once; not yours or already in a delivery | Fix the stops |
+| `422` | `ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA`, `ADDRESS_PIN_MISMATCH` | An address cannot be used (`details.field`) | Fix or confirm the address |
+| `422` | `TIME_WINDOW_INFEASIBLE`, `ROUTE_UNREACHABLE`, `CAPACITY_EXCEEDED`, `PRICING_UNAVAILABLE` | The route cannot be planned or priced | Change the windows, vehicle or stops |
+| `422` | `PACKAGE_TOO_HEAVY_FOR_TYPE`, `PACKAGE_TYPE_VEHICLE_NOT_ALLOWED`, `PACKAGE_TYPES_INCOMPATIBLE`, `NO_EQUIPPED_COURIERS` | The packages and vehicle do not fit | Change the vehicle, or split the delivery |
+| `422` | `POD_UNAVAILABLE` | A drop-off's pay on delivery cannot be set up (`details.reason`) | Change the amount or courier |
+| `422` | `PAYMENT_METHOD_UNAVAILABLE` | No merchant wallet in `walletCurrency` | Use another currency or `CHECKOUT` |
+| `429` | — | Over 20 quotes or 10 bookings a minute | Wait for `Retry-After` |
+| `503` | `MAPS_UPSTREAM_UNAVAILABLE` | Routing is briefly down | Retry shortly |
+
+New codes can be added. Handle the ones you know and fall back on the HTTP status for the rest.
+
+The full field reference is in the [API reference](/api-reference/api#12a-multi-stop-deliveries).

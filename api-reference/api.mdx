@@ -921,6 +921,12 @@ Must belong to the API key owner.
 | `fleetType`             | object              | `{ id, name, icon }`                            |
 | `p2pDelivery`           | object              | Linked P2P row                                  |
 | `courier`               | object \| undefined | Present when a courier is assigned              |
+| `engine`                | `V2` \| `LEGACY`    | `V2` for every Partner API delivery since V2    |
+| `stops`                 | array               | `V2` only: every pickup and drop-off in visiting order ([stop object](/get-started/webhooks#stop-object)) |
+| `planVersion`           | number \| null      | `V2` only: goes up when the stop order changes  |
+| `outcome`               | string \| null      | `V2` only: `ALL`, `SOME` or `NONE` of the drop-offs completed, once `DELIVERED`; `null` before |
+
+For a multi-stop delivery, `origin` is the first pickup and `destination` the last drop-off; read `stops` for the others. `status` is the delivery as a whole: it becomes `DELIVERED` once every drop-off has ended, completed or not, so read `outcome` with it.
 
 **`courier`** (when assigned):
 
@@ -1036,6 +1042,8 @@ Must belong to the API key owner.
 
 ## 12a. Multi-stop deliveries
 
+A step-by-step guide with curl and Node examples is in [Multi-stop deliveries](/get-started/multi-stop-deliveries).
+
 Send up to **10 pickups and 20 drop-offs** (21 stops in all) as one delivery. Quote first (free), then book the quote, or book directly. Both routes are for **secret keys** and use the packages you saved with [`POST /api/package`](#7-create-or-edit-package): each package is collected at exactly one pickup and delivered at exactly one drop-off.
 
 ### Packages and weight
@@ -1075,6 +1083,8 @@ The answer carries a `quoteId` that is **bound to the API key that asked for it*
 | `timeZone`                 | string  | No       | IANA zone for `slot`. Default: the first pickup's zone                                              |
 | `feePayer`                 | enum    | No       | `CREATOR` (default), `RECIPIENT`, `SPLIT`. `RECIPIENT` and `SPLIT` need exactly one drop-off with a recipient phone |
 | `courier`                  | object  | No       | `{ mode, … }` with `mode` `ANYONE`, `SAVED`, `COMPANY` or `SPECIFIC`                      |
+
+A drop-off's `recipient` is `{ name, phone, shareTracking }`. Its phone (else `address.contactPhone`) receives the drop-off's **delivery code**, so every drop-off needs one unless you create with `requireDeliveryProofCode: false` (see [Delivery codes](/get-started/multi-stop-deliveries#delivery-codes-and-phones)). One delivery has one courier: drop-offs with a different `fleetTypeId`, `urgency`/`slot` or `courier` are `400 STOPS_INVALID_INPUT` (`details.reason` `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`).
 
 An address is `{ address, lat, lon, googlePlaceId, floor, landmark, deliveryInstructions, contactName, contactPhone, … }` (any of the location fields), or `{ id }` of an address you saved. A GPS pin more than 5 km from its address text is `422 ADDRESS_PIN_MISMATCH`.
 
@@ -1144,7 +1154,7 @@ The fields of the quote (when you do not send `quoteId`), plus:
 | `externalReference`          | string  | No       | Your reference (max 128, unique per account). Repeating it returns the delivery you already made    |
 | `note`                       | string  | No       | Max 128                                                                                              |
 | `requireCollectionProofCode` | boolean | No       | Default `true`                                                                                       |
-| `requireDeliveryProofCode`   | boolean | No       | Default `true`                                                                                       |
+| `requireDeliveryProofCode`   | boolean | No       | Default `true`: each drop-off needs a phone for its code. `false` turns codes off, but is ignored when any drop-off has `payOnDelivery` |
 | `notifyRecipients`           | boolean | No       | Default `true`                                                                                       |
 | `callbackUrl`                | string  | No       | `CHECKOUT` only: where the hosted checkout returns (allowed origins). With `WALLET` it is a `400`    |
 
@@ -1172,7 +1182,7 @@ With `feePayer` `RECIPIENT` or `SPLIT`, the recipient pays their part through th
 | Field      | Description                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `engine`   | `V2` for a delivery made here                                                                                                 |
-| `delivery` | The delivery as [`GET /api/deliveries/:deliveryId`](#12-get-delivery) returns it, plus `stops` (in plan order), `planVersion` and `outcome` (`ALL`, `SOME`, `NONE` of the drop-offs completed) |
+| `delivery` | The delivery exactly as [`GET /api/deliveries/:deliveryId`](#12-get-delivery) returns it, with `stops` (visiting order), `planVersion` and `outcome` |
 | `payment`  | `status` (`PAID` or `PENDING`), `payer`, `due`, `debits[]` (each wallet debited) and `walletChannel` for `WALLET`; `checkoutUrl`, `reference` and `hostedCheckout` for `CHECKOUT`. `null` when the answer is an existing delivery (same `externalReference`) |
 | `recipient`| `{ status, amount, checkoutUrl }` for `RECIPIENT` and `SPLIT`; otherwise `null`                                                |
 
@@ -1189,6 +1199,7 @@ Errors use the `/api` error body; the code is in `details.code`. Quote and creat
 | `422`  | `TIME_WINDOW_INFEASIBLE`, `ROUTE_UNREACHABLE`, `CAPACITY_EXCEEDED`, `PRICING_UNAVAILABLE`               | The plan cannot be built or priced                                                    |
 | `422`  | `PACKAGE_TOO_HEAVY_FOR_TYPE`, `PACKAGE_TYPE_VEHICLE_NOT_ALLOWED`, `PACKAGE_TYPES_INCOMPATIBLE`, `NO_EQUIPPED_COURIERS` | The package types and vehicle do not fit                                              |
 | `422`  | `POD_UNAVAILABLE`                                                                                       | A drop-off's `payOnDelivery` cannot be set up (`details.reason`)                      |
+| `422`  | `RECIPIENT_PHONE_REQUIRED`                                                                              | A drop-off that needs its delivery code has no phone (`details.field` `dropoffs[i].recipient.phone`, `details.reason` `DROP_CODE_UNREACHABLE`). The quote checks only pay-on-delivery drops; create checks every drop |
 | `503`  | `MAPS_UPSTREAM_UNAVAILABLE`                                                                             | Routing is down; retry shortly                                                        |
 | `400`  | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID`                                                   | Create only: missing or malformed `Idempotency-Key`                                   |
 | `409`  | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`                                             | Create only: same key with another body; the first request is still running (`Retry-After`) |
@@ -1246,7 +1257,7 @@ Returns the payment or deposit created with your `externalReference` (or `mercha
 
 **`GET /api/deliveries`**
 
-Returns deliveries created with the **current API key** (`delivery.apiKeyId`), newest first.
+Returns deliveries created with the **current API key** (`delivery.apiKeyId`), newest first. Each row is a summary with `engine` and `stopCount` (`V2`: the number of stops, including any return stop; `LEGACY`: 2). Read a delivery's `stops` with [Get delivery](#12-get-delivery).
 
 ### Query params
 
@@ -1289,7 +1300,9 @@ Returns deliveries created with the **current API key** (`delivery.apiKeyId`), n
                         "local": { "currency": "NGN", "amount": 150000 }
                     }
                 },
-                "createdAt": "2026-08-06T16:00:00.000Z"
+                "createdAt": "2026-08-06T16:00:00.000Z",
+                "engine": "V2",
+                "stopCount": 4
             }
         ],
         "meta": { "total": 42, "page": 1, "limit": 20, "totalPages": 3 }
