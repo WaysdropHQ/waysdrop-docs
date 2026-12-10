@@ -188,6 +188,25 @@ Returned when wallet debit fails (e.g., creating a delivery request).
 }
 ```
 
+### Pay on delivery over the limit
+
+Returned by `POST /api/request` when `payOnDelivery` would collect more than one delivery may. API keys get the API limit: USD 10,000 per drop-off by default, compared at the declared value's USD equivalent. Waysdrop can change the limit, so read it from the error. Nothing is created or charged.
+
+**Status**: `422 Unprocessable Entity`  
+**Code**: `details.code` is `POD_UNAVAILABLE`, `details.reason` is `OVER_DROP_LIMIT`, and `details.limitUsd` is the limit as a decimal string.
+
+```json
+{
+    "statusCode": 422,
+    "message": "Pay on delivery is available up to $10000 for one delivery. Lower the amount, or turn off pay on delivery.",
+    "details": {
+        "code": "POD_UNAVAILABLE",
+        "reason": "OVER_DROP_LIMIT",
+        "limitUsd": "10000.00"
+    }
+}
+```
+
 ### Payment required
 
 Returned when wallet debit fails for api usage
