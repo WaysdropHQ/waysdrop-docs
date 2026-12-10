@@ -116,9 +116,14 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 | `delivery.assigned`           | `delivery`         | A courier accepted the delivery                            |
 | `delivery.collected`          | `delivery`         | The courier collected the package                          |
 | `delivery.in_transit`         | `delivery`         | The courier is on the way to the drop-off                  |
-| `delivery.delivered`          | `delivery`         | The delivery was completed                                 |
+| `delivery.delivered`          | `delivery`         | The delivery was completed (every drop-off)                |
+| `delivery.partially_delivered`| `delivery`         | A multi-stop delivery ended with some drop-offs completed  |
 | `delivery.cancelled`          | `delivery`         | The delivery was cancelled                                 |
-| `delivery.failed`             | `delivery`         | The delivery failed and will not be completed              |
+| `delivery.failed`             | `delivery`         | The delivery ended with no drop-off completed              |
+| `delivery.stop.arrived`       | `delivery_stop`    | The courier arrived at a pickup or drop-off                |
+| `delivery.stop.completed`     | `delivery_stop`    | A pickup or drop-off was completed                         |
+| `delivery.stop.failed`        | `delivery_stop`    | A pickup or drop-off could not be completed                |
+| `delivery.plan.changed`       | `delivery_plan`    | Stops were added, removed or re-ordered                    |
 | `payment.succeeded`           | `payment`          | A payment succeeded                                        |
 | `payment.failed`              | `payment`          | A payment failed                                           |
 | `payment.refunded`            | `payment`          | A refund was processed                                     |
@@ -126,7 +131,7 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 
 If your account is a store, its key also receives `order.*` events for the store's orders. `order.cancelled` is also sent when a pay on delivery order that the buyer refused at the door (or didn't pay) is back with the store or the Waysdrop warehouse. The legacy body then has `canceledBy: "REFUSED_AT_DOOR"` and `refusalReason` (`REFUSED` or `DID_NOT_PAY`); a v2 event has the earlier status in `data.previous.status`. Nothing is sent at the refusal itself, only once the goods are back.
 
-The schema also lists `delivery.partially_delivered`, `delivery.stop.arrived`, `delivery.stop.completed`, `delivery.stop.failed` and `delivery.plan.changed`. Those belong to multi-stop deliveries, which the Partner API does not create, so you will not receive them.
+A delivery ends with exactly one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed`, by how many of its drop-offs were completed (a single-drop delivery gets `delivered` or `failed`). The stop events and `delivery.plan.changed` are sent for every delivery created with [`POST /api/deliveries`](/get-started/multi-stop-deliveries) or `POST /api/request`, one per stop as it happens. Legacy-format endpoints get none of the stop events; they get `delivery.delivered` at the end in all three cases, with `outcome` (`ALL`, `SOME` or `NONE`).
 
 ### Delivery object
 
@@ -141,8 +146,8 @@ The schema also lists `delivery.partially_delivered`, `delivery.stop.arrived`, `
     "type": "P2P",
     "status": "PACKAGE_COLLECTED",
     "routeType": "INTER_CITY",
-    "pickup": { "label": "Warehouse", "addressLine1": "12 Example Street", "city": "Ikeja", "state": "Lagos", "countryCode": "NG", "lat": 6.6018, "lng": 3.3515, "contactName": "Dispatch desk", "contactPhone": "+2340000000000" },
-    "dropoff": { "addressLine1": "3 Sample Close", "city": "Lekki", "state": "Lagos", "countryCode": "NG", "lat": 6.6018, "lng": 3.3515 },
+    "pickup": { "label": "Warehouse", "addressLine1": "12 Example Street", "city": "Ikeja", "state": "Lagos", "countryCode": "NG", "lat": 6.6018, "lon": 3.3515, "contactName": "Dispatch desk", "contactPhone": "+2340000000000" },
+    "dropoff": { "addressLine1": "3 Sample Close", "city": "Lekki", "state": "Lagos", "countryCode": "NG", "lat": 6.6018, "lon": 3.3515 },
     "courier": { "id": "uuid" },
     "fee": { "amountMinor": "1250", "currency": "USD" },
     "total": { "amountMinor": "1500", "currency": "USD" },
@@ -156,7 +161,36 @@ The schema also lists `delivery.partially_delivered`, `delivery.stop.arrived`, `
 }
 ```
 
-`pickup` and `dropoff` carry the full address projection (`id`, `label`, `addressLine1`, `addressLine2`, `floor`, `city`, `state`, `region`, `country`, `countryCode`, `zipCode`, `lat`, `lng`, `contactName`, `contactPhone`, `contactEmail`, `note`); the example is shortened.
+`pickup` and `dropoff` carry the full address projection (`id`, `label`, `addressLine1`, `addressLine2`, `floor`, `city`, `state`, `region`, `country`, `countryCode`, `zipCode`, `lat`, `lon`, `contactName`, `contactPhone`, `contactEmail`, `note`); the example is shortened.
+
+### Stop object
+
+`delivery.stop.*` events carry one stop. `GET /api/deliveries/:deliveryId` returns the same objects in `stops`, in the courier's visiting order. Delivery codes are never in it.
+
+```json
+{
+    "object": "delivery_stop",
+    "id": "uuid",
+    "deliveryId": "uuid",
+    "trackingId": "WD-P2P-7Q2K9X",
+    "sequence": 2,
+    "kind": "DROPOFF",
+    "status": "FAILED",
+    "address": { "addressLine1": "3 Sample Close", "city": "Lekki", "state": "Lagos", "countryCode": "NG", "lat": 6.6018, "lon": 3.3515, "contactName": "Ada Obi", "contactPhone": "+2348000000000" },
+    "arrivedAt": "2026-11-25T10:00:00.000Z",
+    "completedAt": null,
+    "failedReason": "RECIPIENT_UNREACHABLE"
+}
+```
+
+| Field          | Values                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `kind`         | `PICKUP`, `DROPOFF`, `RETURN` (back to the pickup after a failed drop-off), `HANDOVER` (a courier-to-courier transfer) |
+| `status`       | `PENDING`, `EN_ROUTE`, `ARRIVED`, `COMPLETED`, `FAILED`, `SKIPPED`, `CANCELLED`                     |
+| `failedReason` | On `FAILED`: `RECIPIENT_UNREACHABLE`, `ADDRESS_NOT_FOUND`, `RECIPIENT_REFUSED`, `ACCESS_DENIED`, `UNSAFE`, `OTHER` |
+| `sequence`     | The stop's number (pickups first, then drop-offs, in your request order). It is not the visiting order. |
+
+New values can be added: treat an unknown `kind` as informational and an unknown `status` as not finished.
 
 ### Payment object
 
