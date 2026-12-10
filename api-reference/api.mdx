@@ -907,7 +907,7 @@ Additional limits:
 | ------------ | ---- | ----------- |
 | `deliveryId` | UUID | Delivery ID |
 
-Must belong to the API key owner.
+Must have been created with **this API key** (with `POST /api/request` or `POST /api/deliveries`), the same deliveries [List deliveries](#13-list-deliveries) returns. A delivery made with another of your keys, or booked in the app, is `404 Delivery not found`.
 
 ### Success — `200 OK`
 
@@ -1140,7 +1140,7 @@ Send **either** a `quoteId` (you pay exactly the quoted price; the stops and opt
 | `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET`                  |
 | `Idempotency-Key` | Yes      | 1 to 255 characters; use a new UUID per booking and reuse it on every retry (see [Errors](/get-started/errors#idempotency)) |
 
-A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money.
+A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money; an unpaid `CHECKOUT` still carries its `checkoutUrl`.
 
 #### Request body
 
@@ -1206,6 +1206,7 @@ Errors use the `/api` error body; the code is in `details.code`. Quote and creat
 | `404`  | `QUOTE_NOT_FOUND`                                                                                       | Unknown quote, another key's, or an app quote                                         |
 | `410`  | `QUOTE_EXPIRED`                                                                                         | The quote is older than 15 minutes                                                    |
 | `409`  | `QUOTE_CONSUMED`, `QUOTE_STALE`                                                                         | The quote already made a delivery; a package or the slot changed after it             |
+| `409`  | `CHECKOUT_LINK_UNAVAILABLE`                                                                             | Create only: a retry after the 24-hour window of an unpaid `CHECKOUT` whose link was never kept (`details.deliveryId`). Cancel that delivery and create it again with a new key |
 | `402`  | `INSUFFICIENT_FUNDS`                                                                                    | `WALLET` and the balance cannot cover it                                              |
 | `403`  | `API_KEY_SCOPE_REQUIRED`                                                                                | `WALLET` and the key lacks `wallet:spend`                                             |
 | `422`  | `PAYMENT_METHOD_UNAVAILABLE`                                                                            | No merchant wallet in the chosen currency                                             |

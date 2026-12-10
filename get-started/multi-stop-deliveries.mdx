@@ -181,7 +181,7 @@ The answer (shortened):
 
 ## 3. Book
 
-Send the `quoteId` to pay exactly the quoted price. Every booking needs an **`Idempotency-Key`**: make one per booking (a UUID), store it with your order, and send the same key on every retry. A retry with the same key and body returns the first answer (header `Idempotent-Replayed: true`) and never charges twice.
+Send the `quoteId` to pay exactly the quoted price. Every booking needs an **`Idempotency-Key`**: make one per booking (a UUID), store it with your order, and send the same key on every retry. A retry with the same key and body returns the first answer (header `Idempotent-Replayed: true`) and never charges twice. After 24 hours the same key still returns the same delivery, and an unpaid hosted checkout still carries its link.
 
 <CodeGroup>
 
@@ -321,7 +321,7 @@ One delivery is carried by one courier. A drop-off may name its own `fleetTypeId
 }
 ```
 
-`status` is the delivery as a whole and becomes `DELIVERED` once every drop-off has ended; `outcome` says how many were completed (`ALL`, `SOME` or `NONE`). `GET /api/deliveries` lists each delivery with `engine` and `stopCount`.
+Read a delivery with the API key that created it: another key of your account gets `404`. `status` is the delivery as a whole and becomes `DELIVERED` once every drop-off has ended; `outcome` says how many were completed (`ALL`, `SOME` or `NONE`). `GET /api/deliveries` lists each delivery with `engine` and `stopCount`.
 
 **Webhooks** (v2-format endpoints) tell you as it happens: `delivery.stop.arrived`, `delivery.stop.completed` and `delivery.stop.failed` for each stop ([stop object](/get-started/webhooks#stop-object)), `delivery.plan.changed` when the order changes, and one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed` at the end. See [Webhooks](/get-started/webhooks).
 
@@ -331,7 +331,7 @@ Errors on `/api/*` use the [error envelope](/get-started/errors); the machine co
 
 | Status | `details.code` | When | What to do |
 | ------ | -------------- | ---- | ---------- |
-| `400` | `STOPS_INVALID_INPUT` | A rule across fields is broken (`details.field`, `details.reason`): a `quoteId` with stops, drop-offs that need different couriers, `RECIPIENT`/`SPLIT` without one drop-off with a phone, `callbackUrl` with `WALLET`, `includeOnTheWay` sent | Fix the field named |
+| `400` | `STOPS_INVALID_INPUT` | A rule across fields is broken (`details.field`, `details.reason`): a `quoteId` with stops, drop-offs that need different couriers, `RECIPIENT`/`SPLIT` without one drop-off with a phone, `callbackUrl` with `WALLET`, `includeOnTheWay` sent, a `slot` without `urgency: "SCHEDULED"` (`SLOT_NOT_SCHEDULED`) or `SCHEDULED` without a `slot` (`SLOT_REQUIRED`) | Fix the field named |
 | `400` | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` | Booking without a key, or a malformed one | Send a UUID |
 | `400` | `PACKAGE_SIZE_REMOVED`, `PACKAGE_WEIGHT_INVALID` | Saving a package with `size`, or a bad weight | Send `weight: { value, unit }` |
 | `402` | `INSUFFICIENT_FUNDS` | The merchant wallet cannot cover it; nothing was charged | Top up, or use `CHECKOUT` |
@@ -341,6 +341,7 @@ Errors on `/api/*` use the [error envelope](/get-started/errors); the machine co
 | `409` | `QUOTE_STALE` | A package or the slot changed after the quote | Quote again |
 | `409` | `IDEMPOTENCY_KEY_REUSED` | The key was used with a different body | Use a new key for a new booking |
 | `409` | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | The first request with this key is still running | Retry after `Retry-After` with the same key |
+| `409` | `CHECKOUT_LINK_UNAVAILABLE` | A retry after 24 hours of an unpaid `CHECKOUT` whose link was never kept (`details.deliveryId`) | Cancel that delivery and book again with a new key |
 | `410` | `QUOTE_EXPIRED` | The quote is older than 15 minutes | Quote again |
 | `422` | `RECIPIENT_PHONE_REQUIRED` | A drop-off that needs its code has no phone | Add `recipient.phone`, or `requireDeliveryProofCode: false` |
 | `422` | `TOO_MANY_STOPS`, `PACKAGE_REFS_INVALID`, `PACKAGE_NOT_FOUND` | Over 21 stops; a package not collected once and delivered once; not yours or already in a delivery | Fix the stops |
