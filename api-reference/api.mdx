@@ -146,6 +146,8 @@ See [Money & currencies](/get-started/money-and-currencies).
 | 11  | `POST`   | `/api/request/:deliveryId/cancel` | Cancel eligible delivery                            |
 | 12  | `GET`    | `/api/deliveries`                 | List deliveries for the current API key             |
 | 13  | `GET`    | `/api/deliveries/:deliveryId`     | Get delivery details & tracking                     |
+| 13a | `POST`   | `/api/deliveries/quote`           | Quote a multi-stop delivery (free)                  |
+| 13b | `POST`   | `/api/deliveries`                 | Create a multi-stop delivery (Idempotency-Key)      |
 | 14  | `GET`    | `/api/wallet`                     | Merchant wallet balance (native currency)           |
 | 15  | `POST`   | `/api/payments/checkout`          | Collect payment from a customer via hosted checkout |
 | 16  | `GET`    | `/api/account`                    | Corridor currency & store profile summary           |
@@ -1019,6 +1021,177 @@ Must belong to the API key owner.
 | Status | Message            |
 | ------ | ------------------ |
 | `404`  | Delivery not found |
+
+---
+
+## 12a. Multi-stop deliveries
+
+Send up to **10 pickups and 20 drop-offs** (21 stops in all) as one delivery. Quote first (free), then book the quote, or book directly. Both routes are for **secret keys** and use the packages you saved with [`POST /api/package`](#7-create-or-edit-package): each package is collected at exactly one pickup and delivered at exactly one drop-off.
+
+### Packages and weight
+
+Every package is priced by its **weight**. Send it as an object:
+
+```json
+{ "weight": { "value": 12, "unit": "kg" } }
+```
+
+| `unit` | Meaning                      |
+| ------ | ---------------------------- |
+| `kg`   | Kilograms                    |
+| `g`    | Grams                        |
+| `lb`   | Pounds                       |
+| `t`    | Metric tonnes (1 t = 1000 kg) |
+| `l`    | Litres (1 l = 0.98 kg)       |
+
+Package size is not part of these routes. Editing a package after you quoted makes the quote stale (`QUOTE_STALE` when you book it).
+
+### Quote — `POST /api/deliveries/quote`
+
+Plans and prices the delivery. **Nothing is charged and no delivery is created.** Stops are put in the best order unless `keepOrder` is `true`. Your own delivery pricing applies, and a partner quote has no service-fee line. Limit: **20 requests a minute**; not billed.
+
+The answer carries a `quoteId` that is **bound to the API key that asked for it** and valid for **15 minutes** (`expiresAt`). Money is `{ "amountMinor": "<integer string>", "currency": "NGN" }`, in the first pickup's currency.
+
+#### Request body
+
+| Field                      | Type    | Required | Description                                                                                         |
+| -------------------------- | ------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `pickups`                  | array   | Yes      | 1 to 10. Each: `ref`, `address`, `packages[]` (`{ ref, packageId }`), optional `contact`, `windowStart`, `windowEnd` |
+| `dropoffs`                 | array   | Yes      | 1 to 20. Each: `address`, `packageRefs[]`, optional `recipient`, `payOnDelivery`, `windowStart`, `windowEnd`, `fleetTypeId`, `urgency`, `slot`, `courier` |
+| `keepOrder`                | boolean | No       | Keep your order (no optimisation). Default `false`                                                  |
+| `fleetTypeId`              | UUID    | No       | Vehicle for the whole delivery                                                                      |
+| `urgency`                  | enum    | No       | `PRIORITY`, `STANDARD`, `SCHEDULED`                                                                 |
+| `slot`                     | object  | If `SCHEDULED` | `{ date: "2026-11-25", window: "09:00 - 12:00" }`, read in `timeZone`                         |
+| `timeZone`                 | string  | No       | IANA zone for `slot`. Default: the first pickup's zone                                              |
+| `feePayer`                 | enum    | No       | `CREATOR` (default), `RECIPIENT`, `SPLIT`. `RECIPIENT` and `SPLIT` need exactly one drop-off with a recipient phone |
+| `courier`                  | object  | No       | `{ mode, … }` with `mode` `ANYONE`, `SAVED`, `COMPANY` or `SPECIFIC`                      |
+
+An address is `{ address, lat, lon, googlePlaceId, floor, landmark, deliveryInstructions, contactName, contactPhone, … }` (any of the location fields), or `{ id }` of an address you saved. A GPS pin more than 5 km from its address text is `422 ADDRESS_PIN_MISMATCH`.
+
+```json
+{
+    "pickups": [
+        {
+            "ref": "shop",
+            "address": { "address": "12 Allen Avenue, Ikeja, Lagos" },
+            "packages": [
+                { "ref": "p1", "packageId": "pkg-uuid-1" },
+                { "ref": "p2", "packageId": "pkg-uuid-2" }
+            ]
+        }
+    ],
+    "dropoffs": [
+        {
+            "address": { "address": "45 Admiralty Way, Lekki, Lagos" },
+            "recipient": { "name": "Ada Obi", "phone": "+2348000000000" },
+            "packageRefs": ["p1"]
+        },
+        {
+            "address": { "address": "7 Awolowo Road, Ikoyi, Lagos" },
+            "recipient": { "name": "Tunde Bello", "phone": "+2348000000001" },
+            "packageRefs": ["p2"]
+        }
+    ]
+}
+```
+
+#### Success — `200 OK`
+
+| Field                            | Description                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `quoteId`, `expiresAt`           | Send `quoteId` to `POST /api/deliveries`                                                     |
+| `currency`, `routeType`          | Currency of every amount; `INTER_CITY`, `INTER_STATE`, `INTER_COUNTRY`, …                    |
+| `plan`                           | `stops` in visiting order (`ref`, `kind`, `address`, `serviceS`, `feeShare` on drop-offs), `legs`, `totalDistanceM`, `etaS`, `degraded` |
+| `priceLines`                     | `{ code, label, amount }` lines; new codes can appear                                        |
+| `total`                          | Sum of the lines                                                                             |
+| `perStopShare`                   | Each drop-off's share of `total`                                                             |
+| `courier`, `feePayer`            | The courier selection and who pays what (`creatorDue`, `recipientDue`)                       |
+| `bounds`, `negotiation`          | The app's price range. **Ignore them:** a partner delivery always runs at the quoted price   |
+
+### Create — `POST /api/deliveries`
+
+Books the delivery and takes payment. Returns **`201 Created`**. Limit: **10 requests a minute**; billed per successful call.
+
+Send **either** a `quoteId` (you pay exactly the quoted price; the stops and options are frozen, so do not send `pickups`, `dropoffs`, `keepOrder`, `fleetTypeId`, `urgency`, `slot`, `timeZone`, `feePayer` or `courier` with it) **or** `pickups` and `dropoffs` (priced now). Sending both, or neither, is `400 STOPS_INVALID_INPUT`.
+
+#### Headers
+
+| Header            | Required | Description                                                                                       |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET`                  |
+| `Idempotency-Key` | Yes      | 1 to 255 characters; use a new UUID per booking and reuse it on every retry (see [Errors](/get-started/errors#idempotency)) |
+
+A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money.
+
+#### Request body
+
+The fields of the quote (when you do not send `quoteId`), plus:
+
+| Field                        | Type    | Required | Description                                                                                          |
+| ---------------------------- | ------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| `quoteId`                    | UUID    | One of   | A quote made with this API key                                                                       |
+| `payment.method`             | enum    | Yes      | `WALLET` (merchant wallet) or `CHECKOUT` (hosted payment link)                                       |
+| `payment.walletCurrency`     | string  | No       | `WALLET` only: pay from your merchant wallet in this currency. Omitted: your merchant wallets pooled |
+| `externalReference`          | string  | No       | Your reference (max 128, unique per account). Repeating it returns the delivery you already made    |
+| `note`                       | string  | No       | Max 128                                                                                              |
+| `requireCollectionProofCode` | boolean | No       | Default `true`                                                                                       |
+| `requireDeliveryProofCode`   | boolean | No       | Default `true`                                                                                       |
+| `notifyRecipients`           | boolean | No       | Default `true`                                                                                       |
+| `callbackUrl`                | string  | No       | `CHECKOUT` only: where the hosted checkout returns (allowed origins). With `WALLET` it is a `400`    |
+
+Optional query `?currency=NGN` only sets the display money of `delivery`.
+
+```json
+{
+    "quoteId": "quote-uuid",
+    "payment": { "method": "WALLET" },
+    "externalReference": "order-48291"
+}
+```
+
+#### Payment
+
+| `payment.method` | Behaviour                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WALLET`         | Debits your **merchant wallet** in full before the answer. `403 API_KEY_SCOPE_REQUIRED` (`details.scope: "wallet:spend"`) if the key lacks the scope. `402 INSUFFICIENT_FUNDS` if the balance is too low (nothing is moved). `422 PAYMENT_METHOD_UNAVAILABLE` when you have no merchant wallet in `walletCurrency`. |
+| `CHECKOUT`       | Returns a hosted payment link in `payment.checkoutUrl` (and the provider session in `payment.hostedCheckout`). The delivery starts once it is paid.        |
+
+With `feePayer` `RECIPIENT` or `SPLIT`, the recipient pays their part through their own link (`recipient.checkoutUrl`) before a courier is searched.
+
+#### Success — `201 Created`
+
+| Field      | Description                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `engine`   | `V2` for a delivery made here                                                                                                 |
+| `delivery` | The delivery as [`GET /api/deliveries/:deliveryId`](#12-get-delivery) returns it, plus `stops` (in plan order), `planVersion` and `outcome` (`ALL`, `SOME`, `NONE` of the drop-offs completed) |
+| `payment`  | `status` (`PAID` or `PENDING`), `payer`, `due`, `debits[]` (each wallet debited) and `walletChannel` for `WALLET`; `checkoutUrl`, `reference` and `hostedCheckout` for `CHECKOUT`. `null` when the answer is an existing delivery (same `externalReference`) |
+| `recipient`| `{ status, amount, checkoutUrl }` for `RECIPIENT` and `SPLIT`; otherwise `null`                                                |
+
+### Errors
+
+Errors use the `/api` error body; the code is in `details.code`. Quote and create share the first group.
+
+| Status | `details.code`                                                                                          | When                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `400`  | `STOPS_INVALID_INPUT`                                                                                   | A cross-field rule is broken (`details.field`), for example `quoteId` with stops       |
+| `400`  | `DELIVERY_PRICING_BLOCKED`                                                                              | Delivery pricing blocks this vehicle                                                  |
+| `422`  | `TOO_MANY_STOPS`, `PACKAGE_REFS_INVALID`, `PACKAGE_NOT_FOUND`                                           | More than 21 stops; a package is not collected once and delivered once; not your package, already in a delivery, or deleted |
+| `422`  | `ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA`, `ADDRESS_PIN_MISMATCH`                              | Address problems (`details.field`)                                                    |
+| `422`  | `TIME_WINDOW_INFEASIBLE`, `ROUTE_UNREACHABLE`, `CAPACITY_EXCEEDED`, `PRICING_UNAVAILABLE`               | The plan cannot be built or priced                                                    |
+| `422`  | `PACKAGE_TOO_HEAVY_FOR_TYPE`, `PACKAGE_TYPE_VEHICLE_NOT_ALLOWED`, `PACKAGE_TYPES_INCOMPATIBLE`, `NO_EQUIPPED_COURIERS` | The package types and vehicle do not fit                                              |
+| `422`  | `POD_UNAVAILABLE`                                                                                       | A drop-off's `payOnDelivery` cannot be set up (`details.reason`)                      |
+| `503`  | `MAPS_UPSTREAM_UNAVAILABLE`                                                                             | Routing is down; retry shortly                                                        |
+| `400`  | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID`                                                   | Create only: missing or malformed `Idempotency-Key`                                   |
+| `409`  | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`                                             | Create only: same key with another body; the first request is still running (`Retry-After`) |
+| `404`  | `QUOTE_NOT_FOUND`                                                                                       | Unknown quote, another key's, or an app quote                                         |
+| `410`  | `QUOTE_EXPIRED`                                                                                         | The quote is older than 15 minutes                                                    |
+| `409`  | `QUOTE_CONSUMED`, `QUOTE_STALE`                                                                         | The quote already made a delivery; a package or the slot changed after it             |
+| `402`  | `INSUFFICIENT_FUNDS`                                                                                    | `WALLET` and the balance cannot cover it                                              |
+| `403`  | `API_KEY_SCOPE_REQUIRED`                                                                                | `WALLET` and the key lacks `wallet:spend`                                             |
+| `422`  | `PAYMENT_METHOD_UNAVAILABLE`                                                                            | No merchant wallet in the chosen currency                                             |
+| `429`  | _(none)_                                                                                                | Over 20 (quote) or 10 (create) a minute; see `Retry-After`                            |
+
+Tracking, cancellation and webhooks work as for other deliveries (`GET /api/deliveries/:deliveryId`, [Webhooks](/get-started/webhooks)).
 
 ---
 
