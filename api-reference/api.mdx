@@ -144,10 +144,10 @@ See [Money & currencies](/get-started/money-and-currencies).
 | 9   | `GET`    | `/api/packages`                   | List unassigned packages                            |
 | 10  | `POST`   | `/api/request`                    | Create P2P delivery (wallet or hosted checkout)     |
 | 11  | `POST`   | `/api/request/:deliveryId/cancel` | Cancel eligible delivery                            |
-| 12  | `GET`    | `/api/deliveries`                 | List deliveries for the current API key             |
-| 13  | `GET`    | `/api/deliveries/:deliveryId`     | Get delivery details & tracking                     |
-| 13a | `POST`   | `/api/deliveries/quote`           | Quote a multi-stop delivery (free)                  |
-| 13b | `POST`   | `/api/deliveries`                 | Create a multi-stop delivery (Idempotency-Key)      |
+| 12  | `GET`    | `/api/deliveries/:deliveryId`     | Get delivery details & tracking                     |
+| 12a | `POST`   | `/api/deliveries/quote`           | Quote a multi-stop delivery (free)                  |
+| 12b | `POST`   | `/api/deliveries`                 | Create a multi-stop delivery (Idempotency-Key)      |
+| 13  | `GET`    | `/api/deliveries`                 | List deliveries for the current API key             |
 | 14  | `GET`    | `/api/wallet`                     | Merchant wallet balance (native currency)           |
 | 15  | `POST`   | `/api/payments/checkout`          | Collect payment from a customer via hosted checkout |
 | 16  | `GET`    | `/api/account`                    | Corridor currency & store profile summary           |
