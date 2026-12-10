@@ -98,7 +98,7 @@ Content-Type: application/json
   "quantity": 1,
   "value": 500,
   "inputCurrency": "GHS",
-  "size": "SMALL"
+  "weight": { "value": "2.5", "unit": "kg" }
 }
 ```
 
@@ -499,7 +499,7 @@ Extends route fields with shipment details:
 | `value`         | number         | Yes      | Declared value (native units; pair with `inputCurrency` when not corridor default) |
 | `inputCurrency` | string         | No       | ISO 4217 currency of `value` on create/edit                                        |
 | `currency`      | string (query) | No       | ISO 4217 display override for `valueDisplay` on the response                       |
-| `size`          | enum           | Yes      | `SMALL` (≈2 kg), `MEDIUM` (≈7 kg), `LARGE` (≈15 kg)                                |
+| `weight`        | object         | Yes      | One unit's weight `{ "value", "unit" }`: `value` above 0 (at most 5 decimal places, a string is preferred), `unit` one of `kg`, `g`, `lb`, `t`, `l` (1 t = 1000 kg; 1 l counts as 0.98 kg). Required on create; absent on edit = unchanged. `size` was removed: sending it is `400 PACKAGE_SIZE_REMOVED` |
 | `packageType`   | string         | No       | Category label                                                                     |
 | `description`   | string         | No       | Max 128 chars                                                                      |
 | `image`         | string (URL)   | No       | HTTPS URL; host must be `cdn.waysdrop.com`                                         |
@@ -509,7 +509,7 @@ Extends route fields with shipment details:
     "name": "Electronics box",
     "quantity": 1,
     "value": 50000,
-    "size": "MEDIUM",
+    "weight": { "value": "7", "unit": "kg" },
     "packageType": "Electronics",
     "description": "Fragile",
     "image": "https://cdn.waysdrop.com/uploads/pkg.jpg"
@@ -535,7 +535,7 @@ Cannot edit a package already linked to a delivery (`400`).
 
 ### Success — `201 Created`
 
-`data` is the full `DeliveryPackage` row (`id`, `name`, `weight`, `value`, `size`, `quantity`, FX snapshot fields when value was set, optional `valueDisplay` when `?currency=` is passed, …). `weight` is derived from `size` on create. **`value` is USD catalog**; native input is preserved on `inputCurrencyCode` / `inputAmount`.
+`data` is the full `DeliveryPackage` row (`id`, `name`, `weight` in kg, `weightDetail` = `{ kg, display: { value, unit } }` as entered, `value`, `quantity`, FX snapshot fields when value was set, optional `valueDisplay` when `?currency=` is passed, …). A row with no entered unit (an older package) shows its kg. There is no `size`. **`value` is USD catalog**; native input is preserved on `inputCurrencyCode` / `inputAmount`.
 
 ### Sample — created
 
@@ -551,8 +551,8 @@ Cannot edit a package already linked to a delivery (`400`).
         "description": "Fragile",
         "quantity": 1,
         "weight": "7",
+        "weightDetail": { "kg": "7", "display": { "value": "7", "unit": "kg" } },
         "value": "50000",
-        "size": "MEDIUM",
         "type": "PACKAGE_ITEM",
         "p2pDeliveryId": null,
         "userId": "user-uuid",
@@ -562,6 +562,16 @@ Cannot edit a package already linked to a delivery (`400`).
     }
 }
 ```
+
+### Errors
+
+Errors use the `/api` error body; the code is in `details.code`.
+
+| Status | `details.code`           | When                                                                                                         |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `400`  | `PACKAGE_SIZE_REMOVED`   | The body carries a non-null `size` (`details.field: "size"`), even beside a `weight`. Send `weight` instead  |
+| `400`  | `PACKAGE_WEIGHT_INVALID` | No weight on create, an unknown `unit`, or a `value` that is not above 0 with at most 5 decimal places (`details.field`) |
+| `422`  | `PACKAGE_TOO_HEAVY`      | One unit is over the platform limit (`details.maxKg`; 200 kg by default)                                      |
 
 ---
 
@@ -611,8 +621,8 @@ Optional query: `?currency=NGN` (or any supported ISO 4217 code) to override `va
             "id": "pkg-uuid-1",
             "name": "Electronics box",
             "weight": "7",
+            "weightDetail": { "kg": "7", "display": { "value": "7", "unit": "kg" } },
             "value": "50000",
-            "size": "MEDIUM",
             "quantity": 1,
             "p2pDeliveryId": null
         }
@@ -1044,7 +1054,7 @@ Every package is priced by its **weight**. Send it as an object:
 | `t`    | Metric tonnes (1 t = 1000 kg) |
 | `l`    | Litres (1 l = 0.98 kg)       |
 
-Package size is not part of these routes. Editing a package after you quoted makes the quote stale (`QUOTE_STALE` when you book it).
+Package `size` no longer exists: a body that sends one is `400 PACKAGE_SIZE_REMOVED` (see [section 7](#7-create-or-edit-package)). Editing a package after you quoted makes the quote stale (`QUOTE_STALE` when you book it).
 
 ### Quote — `POST /api/deliveries/quote`
 
@@ -1106,7 +1116,6 @@ An address is `{ address, lat, lon, googlePlaceId, floor, landmark, deliveryInst
 | `total`                          | Sum of the lines                                                                             |
 | `perStopShare`                   | Each drop-off's share of `total`                                                             |
 | `courier`, `feePayer`            | The courier selection and who pays what (`creatorDue`, `recipientDue`)                       |
-| `bounds`, `negotiation`          | The app's price range. **Ignore them:** a partner delivery always runs at the quoted price   |
 
 ### Create — `POST /api/deliveries`
 
@@ -1173,7 +1182,7 @@ Errors use the `/api` error body; the code is in `details.code`. Quote and creat
 
 | Status | `details.code`                                                                                          | When                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `400`  | `STOPS_INVALID_INPUT`                                                                                   | A cross-field rule is broken (`details.field`), for example `quoteId` with stops       |
+| `400`  | `STOPS_INVALID_INPUT`                                                                                   | A cross-field rule is broken (`details.field`), for example `quoteId` with stops, or `includeOnTheWay` sent at all (true or false) |
 | `400`  | `DELIVERY_PRICING_BLOCKED`                                                                              | Delivery pricing blocks this vehicle                                                  |
 | `422`  | `TOO_MANY_STOPS`, `PACKAGE_REFS_INVALID`, `PACKAGE_NOT_FOUND`                                           | More than 21 stops; a package is not collected once and delivered once; not your package, already in a delivery, or deleted |
 | `422`  | `ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA`, `ADDRESS_PIN_MISMATCH`                              | Address problems (`details.field`)                                                    |
@@ -1476,10 +1485,8 @@ JWT clients may also use `GET /currency/rate` with the same query params.
 // CourierMatching
 'ANYONE' | 'SPECIFIC' | 'MERCHANT_SPECIAL_COURIERS'
 
-// DeliveryPackageSize (weight mapping on create)
-'SMALL'   // ~2 kg
-'MEDIUM'  // ~7 kg
-'LARGE'   // ~15 kg
+// Package weight unit (weight.unit); size was removed (400 PACKAGE_SIZE_REMOVED)
+'kg' | 'g' | 'lb' | 't' | 'l'   // 1 t = 1000 kg; 1 l counts as 0.98 kg
 
 // RouteType (route/pricing responses)
 'INTER_CITY' | 'INTER_STATE' | 'INTER_REGION' | 'INTER_COUNTRY' | 'INTER_CONTINENT'
