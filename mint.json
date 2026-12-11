@@ -15,6 +15,7 @@
                 "get-started/api-keys",
                 "get-started/money-and-currencies",
                 "get-started/integration-guide",
+                "get-started/multi-stop-deliveries",
                 "get-started/oauth",
                 "get-started/errors",
                 "get-started/webhooks",
@@ -29,7 +30,8 @@
                 "api-reference/exchange-rates",
                 "api-reference/payments",
                 "api-reference/merchant",
-                "api-reference/file"
+                "api-reference/file",
+                "api-reference/webhooks"
             ]
         }
     ]
