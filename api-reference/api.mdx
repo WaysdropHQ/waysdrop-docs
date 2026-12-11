@@ -147,7 +147,7 @@ See [Money & currencies](/get-started/money-and-currencies).
 | 12  | `GET`    | `/api/deliveries/:deliveryId`     | Get delivery details & tracking                     |
 | 12a | `POST`   | `/api/deliveries/quote`           | Quote a multi-stop delivery (free)                  |
 | 12b | `POST`   | `/api/deliveries`                 | Create a multi-stop delivery (Idempotency-Key)      |
-| 13  | `GET`    | `/api/deliveries`                 | List deliveries for the current API key             |
+| 13  | `GET`    | `/api/deliveries`                 | List the account's API-created deliveries           |
 | 14  | `GET`    | `/api/wallet`                     | Merchant wallet balance (native currency)           |
 | 15  | `POST`   | `/api/payments/checkout`          | Collect payment from a customer via hosted checkout |
 | 16  | `GET`    | `/api/account`                    | Corridor currency & store profile summary           |
@@ -907,7 +907,7 @@ Additional limits:
 | ------------ | ---- | ----------- |
 | `deliveryId` | UUID | Delivery ID |
 
-Must have been created with **this API key** (with `POST /api/request` or `POST /api/deliveries`), the same deliveries [List deliveries](#13-list-deliveries) returns. A delivery made with another of your keys, or booked in the app, is `404 Delivery not found`.
+Must have been created through the Partner API by your account, with **any of its API keys** (`POST /api/request` or `POST /api/deliveries`): the same deliveries [List deliveries](#13-list-deliveries) returns. A delivery booked in the app, or another account's, is `404 Delivery not found`.
 
 ### Success — `200 OK`
 
@@ -1258,7 +1258,7 @@ Returns the payment or deposit created with your `externalReference` (or `mercha
 
 **`GET /api/deliveries`**
 
-Returns deliveries created with the **current API key** (`delivery.apiKeyId`), newest first. Each row is a summary with `engine` and `stopCount` (`V2`: the number of stops, including any return stop; `LEGACY`: 2). Read a delivery's `stops` with [Get delivery](#12-get-delivery).
+Returns the deliveries your account created through the Partner API, with **any of its API keys** (`delivery.apiKeyId` set), newest first. Deliveries booked in the app are never listed. Each row is a summary with `engine` and `stopCount` (`V2`: the number of stops, including any return stop; `LEGACY`: 2). Read a delivery's `stops` with [Get delivery](#12-get-delivery).
 
 ### Query params
 

@@ -321,7 +321,7 @@ One delivery is carried by one courier. A drop-off may name its own `fleetTypeId
 }
 ```
 
-Read a delivery with the API key that created it: another key of your account gets `404`. `status` is the delivery as a whole and becomes `DELIVERED` once every drop-off has ended; `outcome` says how many were completed (`ALL`, `SOME` or `NONE`). `GET /api/deliveries` lists each delivery with `engine` and `stopCount`.
+Any API key of your account can read a delivery the account created through the API; a delivery booked in the app, or another account's, is `404`. `status` is the delivery as a whole and becomes `DELIVERED` once every drop-off has ended; `outcome` says how many were completed (`ALL`, `SOME` or `NONE`). `GET /api/deliveries` lists each delivery with `engine` and `stopCount`.
 
 **Webhooks** (v2-format endpoints) tell you as it happens: `delivery.stop.arrived`, `delivery.stop.completed` and `delivery.stop.failed` for each stop ([stop object](/get-started/webhooks#stop-object)), `delivery.plan.changed` when the order changes, and one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed` at the end. See [Webhooks](/get-started/webhooks).
 
