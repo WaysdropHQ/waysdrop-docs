@@ -101,7 +101,7 @@ A secret looks like `whsec_` plus 43 characters. It is shown once, when you crea
 
 - Redirects are not followed.
 - Retries use exponential backoff with jitter (waits of up to 1 min, 5 min, 30 min, 2 h, then 6 h) for up to 3 days from the first attempt. After that the delivery is `failed`.
-- An endpoint that fails continuously for 3 days is disabled (`disabledReason: "failing"`). Re-enable it with `PATCH /v2/webhooks/endpoints/{id}` and `{"status":"enabled"}`, then replay what you missed.
+- An endpoint that fails continuously for 3 days is disabled (`disabledReason: "failing"`). Re-enable it with `PATCH /v2/webhooks/endpoints/{id}` and `{"status":"enabled"}`, then [replay](/api-reference/webhooks#replay) what you missed with `"scope": "undelivered"`.
 - At most 4 requests are in flight to one endpoint at a time.
 - Endpoint URLs must be `https`, without credentials, on port 443 or 1024 to 65535. Loopback, private, link-local and cloud-metadata addresses are refused.
 - You can have at most 16 endpoints.

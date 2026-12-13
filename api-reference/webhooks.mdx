@@ -80,8 +80,15 @@ Each item has `id` (equal to the `Waysdrop-Delivery-Id` header), `endpointId`, `
 | `from`  | ISO 8601 | Yes      | Start of the range (inclusive). Not older than 30 days       |
 | `to`    | ISO 8601 | Yes      | End of the range (exclusive). The range is at most 7 days    |
 | `types` | string[] | No       | Limit to these event types (up to 40)                        |
+| `scope` | string   | No       | `all` (default), `undelivered` or `failed`                   |
 
 Re-queues the account's events in `[from, to)`, oldest first, for this endpoint, including events from before the endpoint existed. The endpoint must be enabled. Errors: `422 WEBHOOK_REPLAY_RANGE_INVALID`, `422 WEBHOOK_EVENT_TYPE_UNKNOWN`.
+
+- `all` sends every event in the range again, including those your endpoint already accepted.
+- `undelivered` sends what your endpoint never accepted: failed, cancelled, or never sent because it was disabled. Use this after an outage.
+- `failed` sends only its failed and cancelled deliveries.
+
+Each call queues up to 500 events and returns `queued` and `nextFrom`. When `nextFrom` is not null, call again with `from` set to it. Replayed events keep their original `id`, so you can ignore the ones you have already handled.
 
 ## Webhook error codes
 
