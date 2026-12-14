@@ -503,7 +503,7 @@ Extends route fields with shipment details:
 | `weight`        | object         | Yes      | One unit's weight `{ "value", "unit" }`: `value` above 0 (at most 5 decimal places, a string is preferred), `unit` one of `kg`, `g`, `lb`, `t`, `l` (1 t = 1000 kg; 1 l counts as 0.98 kg). Required on create; absent on edit = unchanged. `size` was removed: sending it is `400 PACKAGE_SIZE_REMOVED` |
 | `packageType`   | string         | No       | Category label                                                                     |
 | `description`   | string         | No       | Max 128 chars                                                                      |
-| `image`         | string (URL)   | No       | HTTPS URL; host must be `cdn.waysdrop.com`                                         |
+| `image`         | string (URL)   | No       | A URL from [bulk upload](/api-reference/file) with `?use=delivery`, or your own URL. Returned as an address that expires after 15 to 30 minutes (your own URL: unchanged) |
 
 ```json
 {
@@ -927,7 +927,7 @@ Must have been created through the Partner API by your account, with **any of it
 | ----------------------- | ------------------- | ----------------------------------------------- |
 | `origin`, `destination` | Address             | Full address rows                               |
 | `deliverySteps`         | array               | Visible steps: `step`, `active`, `updatedAt`    |
-| `proofs`                | array               | Proof records; `code` is **null** until scanned, and always **null** for a courier pickup (`COLLECTION`): the courier shows that code |
+| `proofs`                | array               | Proof records; `code` is **null** until scanned, and always **null** for a courier pickup (`COLLECTION`): the courier shows that code. `image` is a signed address that expires after 15 to 30 minutes: get the delivery again for a new one, and don't store it |
 | `fleetType`             | object              | `{ id, name, icon }`                            |
 | `p2pDelivery`           | object              | Linked P2P row                                  |
 | `courier`               | object \| undefined | Present when a courier is assigned              |
