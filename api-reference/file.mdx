@@ -23,6 +23,7 @@ Upload up to 7 images and receive hosted URLs.
 - Maximum files per request: `7`, of 9 MB each.
 - Accepted: jpg, png, gif, webp, avif, heic and heif, recognised by content. Images are re-encoded and lose their metadata; gif and avif are stored as webp.
 - At most 30 requests a minute.
+- **Photos of packages**: add `?use=delivery`. They are kept private, and each URL returned is a signed address: it opens for 15 to 30 minutes, and you can send it as the `image` of a package for 24 hours.
 
 **Example**
 
