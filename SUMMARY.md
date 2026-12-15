@@ -3,6 +3,7 @@
 ## Get started
 
 - [API keys](get-started/api-keys.mdx)
+- [Multi-stop deliveries](get-started/multi-stop-deliveries.mdx)
 - [OAuth](get-started/oauth.mdx)
 - [Errors](get-started/errors.mdx)
 - [Webhooks](get-started/webhooks.mdx)
@@ -12,3 +13,4 @@
 
 - [API module](api-reference/api.mdx)
 - [File](api-reference/file.mdx)
+- [Webhook endpoints](api-reference/webhooks.mdx)

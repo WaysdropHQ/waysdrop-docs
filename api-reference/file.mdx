@@ -1,6 +1,8 @@
 # File
 
-Use these endpoints to upload files and get a hosted URL back (for example, package images). These endpoints are safe to call directly from a client app if your API key was created with `serverOnly` unchecked.
+Upload package images and get hosted URLs back. A package `image` must be on `cdn.waysdrop.com`, so upload it here first.
+
+Call this from your server with your secret key in the `api-key` header. A call without credentials is refused with 401. Secret keys do not work in a browser.
 
 Base URLs:
 
@@ -9,48 +11,19 @@ Base URLs:
 
 Base path: `/file`
 
-All upload endpoints require the `api-key` header.
-
-## POST /file/single-upload
-
-Upload a single file and receive a hosted URL.
-
-**Content-Type**: `multipart/form-data`
-
-**Form fields**
-
-- `upload-file` (file): the file to upload
-
-**Example**
-
-```bash
-curl -X POST "https://api.waysdrop.com/file/single-upload" \
-  -H "api-key: wsp_live_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
-  -F "upload-file=@/path/to/image.jpg"
-```
-
-**200 Response**
-
-```json
-{
-    "success": true,
-    "message": "File uploaded.",
-    "data": {
-        "url": "https://cdn.waysdrop.com/single/your-file-name.jpg"
-    }
-}
-```
-
 ## POST /file/bulk-upload
 
-Upload multiple files and receive hosted URLs.
+Upload up to 7 images and receive hosted URLs.
 
 **Content-Type**: `multipart/form-data`
 
 **Notes**
 
 - The field name of each uploaded file should be the same.
-- Maximum files per request: `7`.
+- Maximum files per request: `7`, of 9 MB each.
+- Accepted: jpg, png, gif, webp, avif, heic and heif, recognised by content. Images are re-encoded and lose their metadata; gif and avif are stored as webp.
+- At most 30 requests a minute.
+- **Photos of packages**: add `?use=delivery`. They are kept private, and each URL returned is a signed address: it opens for 15 to 30 minutes, and you can send it as the `image` of a package for 24 hours.
 
 **Example**
 
@@ -76,23 +49,4 @@ curl -X POST "https://api.waysdrop.com/file/bulk-upload" \
 }
 ```
 
-If an upload fails, the corresponding entry may be returned as an error object in the `urls` array.
-
-## POST /file/download
-
-Download a file by URL.
-
-This endpoint returns a binary file response.
-
-**Body**
-
-```json
-{
-    "url": "https://cdn.waysdrop.com/single/your-file-name.jpg"
-}
-```
-
-**200 Response**
-
-- `Content-Type: application/octet-stream`
-- `Content-Disposition: attachment; filename=<path>`
+`urls` keeps the order of your files. A file that could not be stored is `{ "error": "UPLOAD_FAILED" }` in its place.
