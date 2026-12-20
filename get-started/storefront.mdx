@@ -274,7 +274,7 @@ After paying, the shopper comes back to `returnUrl?ref=<payment reference>`. A s
 
 **Refunds go to the shopper's Waysdrop wallet**, not back to their card. The one exception is a card paid through Stripe, which is refunded to that card. The shopper can use the wallet in the Waysdrop app. This API never spends a shopper's wallet.
 
-A store that is suspended or switched off gets `403 STORE_NOT_TRADING` on quotes, sign-in and orders. Reading orders and `shoppers/me` keeps working, so shoppers can still see their orders and refunds. A store set to "Unavailable" can still sign shoppers in, but its items show `STORE_UNAVAILABLE` until it is available again.
+A store that is suspended or switched off gets `403 STORE_NOT_TRADING` on the catalogue (profile, branches, products, offers), stock reads and pushes, product sync, quotes, sign-in and orders. The store list (`GET /api/stores`) stays open. Reading orders and `shoppers/me` keeps working, so shoppers can still see their orders and refunds. A store set to "Unavailable" can still sign shoppers in, but its items show `STORE_UNAVAILABLE` until it is available again.
 
 ## Returns
 
@@ -370,7 +370,7 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | 402 | `INSUFFICIENT_FUNDS` | Your store wallet cannot cover its share of the return |
 | 403 | `PHONE_REQUIRED` | Sign the shopper in with a phone to order or book a return |
 | 403 | `PASSWORD_LOGIN_REQUIRED` | The shopper orders in the Waysdrop app |
-| 403 | `STORE_NOT_TRADING` | The store is suspended or switched off |
+| 403 | `STORE_NOT_TRADING` | The store is suspended or switched off. Catalogue, stock and sync calls are refused too: wait until it trades again |
 | 404 | `STORE_NOT_FOUND`, `BRANCH_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND` | Not yours, or does not exist |
 | 404 / 410 | `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED` | Quote the return again |
 | 409 | `TOTAL_CHANGED` | Quote again and show the new total |
