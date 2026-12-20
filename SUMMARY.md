@@ -4,6 +4,7 @@
 
 - [API keys](get-started/api-keys.mdx)
 - [Multi-stop deliveries](get-started/multi-stop-deliveries.mdx)
+- [Storefront API](get-started/storefront.mdx)
 - [OAuth](get-started/oauth.mdx)
 - [Errors](get-started/errors.mdx)
 - [Webhooks](get-started/webhooks.mdx)
