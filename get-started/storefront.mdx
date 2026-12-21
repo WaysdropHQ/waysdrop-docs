@@ -1,0 +1,409 @@
+---
+title: "Storefront API"
+description: "Sell your Waysdrop store on your own website: catalogue, stock, product sync, shopper sign-in, orders, payment, returns and webhooks"
+---
+
+The Storefront API lets a store that has its own website sell through Waysdrop. Your server reads the store, its products, offers and stock from Waysdrop, sends products and stock back, signs shoppers in, prices a bag, places the order with a payment page, follows it, and books returns your store pays for.
+
+Waysdrop delivers the order, takes the payment and handles refunds, so your site, the Waysdrop app and your other channels all sell from the same stock.
+
+## Getting started
+
+- **Base path:** `/api/stores`. Staging: `https://staging-api.waysdrop.com`. Live: `https://api.waysdrop.com`.
+- **Secret key only.** Send your secret key (`wsp_live_…` or `wsp_staging_…`) in the `api-key` header. Public keys are refused, so call these routes from your server, never from a web page.
+- **Your own stores only.** A key reaches only its own account's stores. Another account's store, branch, product or order is a `404`, the same as one that does not exist.
+- **Answers** are `{ "success": true, "message": "...", "data": ... }`.
+- **Lists** have `data.items` and `data.page` (`limit`, `nextCursor`). Send `cursor=<nextCursor>` for the next page. `null` means there are no more pages. `limit` is 1 to 50 (default 20).
+- **Money** is `{ "amountMinor": "1250000", "currency": "NGN" }`: a whole number of the currency's smallest unit, as text. Never use floating point for it.
+- **Strict input.** An unknown body or query field is a `400`. This differs from the rest of the API, which drops unknown fields.
+
+The Node examples use the official SDK:
+
+```bash
+npm install @waysdrop/sdk
+```
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { WaysdropClient, isWaysdropError, parseMinorUnits } from "@waysdrop/sdk";
+
+const client = new WaysdropClient({ apiKey: process.env.WAYSDROP_SECRET_KEY! });
+const sf = client.storefront;
+```
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/stores` | Your account's stores |
+| `GET /api/stores/{storeId}` | Name, banner line, logo, support contact, return policy, opening hours, currency |
+| `GET /api/stores/{storeId}/branches` | The store itself (`main: true`) and its branches, with address, hours and `pickup` |
+| `GET /api/stores/{storeId}/products` | Products on sale |
+| `GET /api/stores/{storeId}/products/{idOrSlug}` | One product |
+| `GET /api/stores/{storeId}/offers` | Offers checkout applies by itself |
+| `GET /api/stores/{storeId}/branches/{branchId}/stock` | What a branch can sell now |
+| `PUT /api/stores/{storeId}/branches/{branchId}/stock` | Set a branch's counts |
+| `POST /api/stores/{storeId}/products/sync` | Create or update products by SKU |
+| `POST /api/stores/{storeId}/quote` | Price a bag |
+| `POST /api/stores/{storeId}/shoppers/login-code` | Send a shopper a sign-in code |
+| `POST /api/stores/{storeId}/shoppers/verify` | Check the code and get a shopper token |
+| `GET /api/stores/{storeId}/shoppers/me` | The shopper and their orders at this store |
+| `POST /api/stores/{storeId}/orders` | Place the order and open its payment page |
+| `GET /api/stores/{storeId}/orders/{orderId}` | One order |
+| `GET /api/stores/{storeId}/orders/{orderId}/return` | What can go back, and the return under way |
+| `POST /api/stores/{storeId}/orders/{orderId}/return/quote` | What a return costs and who pays |
+| `POST /api/stores/{storeId}/orders/{orderId}/return` | Book a return your store pays for |
+
+A store without branches uses its own id as `branchId`.
+
+## Catalogue
+
+```bash
+curl "https://staging-api.waysdrop.com/api/stores/$STORE_ID/products?limit=20&tag=range=Active" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+- **Filters:** `q` (words in the name or SKU), `category` (a category name at any level), `tag=key=value` (repeat it for several, all must match, at most 5), `ids` (up to 50 product ids, comma separated), `updatedSince`, `currency`.
+- **`slug`** is a readable name plus a short id. It keeps working after a rename, so you can use it in your URLs.
+- **`price`** is what a buyer pays now. While an automatic offer lowers it, `compareAt` is the usual price and `offerEndsAt` says when the offer ends. Otherwise both are `null`.
+- **Currency.** Prices are in the store's own currency unless you ask for another with `currency`. A price the store typed in that currency is used exactly; any other is converted at the current rate. A currency with no rate is `422 CURRENCY_UNAVAILABLE`, never a price in a different currency.
+- **Variants.** A product without variants has one entry in `variants` with `id: null`: buy it by its product id.
+- **Stock on products.** `available` is `null` when the store does not count the item (`stockState: UNLIMITED`). `LOW_STOCK` follows the store's own setting.
+- **`needsChoices: true`** means the buyer must pick an add-on this API does not list. Send those shoppers to the Waysdrop app, or leave the product out.
+- **`updatedSince`** finds products that were edited. Stock and offers change without an edit: use the stock route and webhooks for those.
+
+### Offers
+
+Only offers checkout applies by itself are listed: discounts, buy X get Y, quantity and spend tiers, gifts and free delivery. Each comes with a ready-to-show `title` ("15% off", "Buy 2, get 1 free"). Discount codes are never listed, because any code may be private. Offers that work only in the Waysdrop app are left out, so a page can be shorter than `limit`. `audience: PAST_BUYERS` means the buyer needs a delivered order from your store.
+
+## Stock
+
+Read what a branch can sell, then set new counts. Each row names exactly one of `sku`, `variantId`, or `productId` (for a product without variants). You can send up to 500 rows.
+
+<CodeGroup>
+
+```bash curl
+curl -X PUT "https://staging-api.waysdrop.com/api/stores/$STORE_ID/branches/$BRANCH_ID/stock" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{ "items": [ { "sku": "BX-M-BLK", "available": 24, "expected": 30 } ] }'
+```
+
+```typescript Node
+const pushed = await sf.stock.set(
+    storeId,
+    branchId,
+    [{ sku: "BX-M-BLK", available: 24, expected: 30 }],
+    { idempotencyKey: randomUUID() },
+);
+for (const row of pushed.items) {
+    if (row.status === "CONFLICT") {
+        // Sold on Waysdrop since your read: take off what you sold, send again with expected = row.available
+    }
+}
+```
+
+</CodeGroup>
+
+- **`available` is a whole count, not a change:** the units that can still be sold. Units held by unfinished Waysdrop orders stay held and are not part of it, so do not count them in.
+- **Send `expected` so you never oversell.** Waysdrop's count already leaves out units sold on Waysdrop since you last read it. A count your shop made before those sales would put them back. With `expected` (the `available` you last read), the row is set only if Waysdrop's count is still that. Otherwise the row comes back `CONFLICT` with `error.code: STOCK_CHANGED`, nothing is written, and `available` is the count Waysdrop has now. Take off what you sold and send again with that figure as `expected`.
+- A row already at its figure is `UNCHANGED`, whatever `expected` says.
+- **Each row succeeds or fails on its own:** `UPDATED`, `UNCHANGED`, `CONFLICT`, or `FAILED`. A failed row has an `error.code`:
+
+| Row code | Meaning |
+| --- | --- |
+| `STOCK_CHANGED` | The count is no longer `expected` (row is `CONFLICT`) |
+| `NOT_FOUND` | No item with that SKU or id at this branch |
+| `AMBIGUOUS_SKU` | Two items share the SKU: send `variantId` |
+| `VARIANT_REQUIRED` | The product has variants: name one |
+| `DUPLICATE_ROW` | The same item appears twice in this push |
+| `ONE_IDENTIFIER` | Send exactly one of `sku`, `variantId`, `productId` |
+| `TRY_AGAIN` | A short conflict: send this row again |
+| `REFUSED` | Another rule of the store; the message says which |
+
+Repeating a push with the same `Idempotency-Key` returns the first answer for 24 hours. Use a new key for new counts.
+
+## Product sync
+
+Create or update up to 100 products, matched by their exact `sku`.
+
+```json
+{
+    "products": [
+        {
+            "sku": "BX",
+            "name": "Cotton Boxers",
+            "price": { "amountMinor": "2499", "currency": "GBP" },
+            "images": ["https://cdn.example.com/products/bx-1.jpg"],
+            "category": ["Fashion", "Underwear"],
+            "weightGrams": 150,
+            "attributes": [{ "key": "Range", "value": "Active" }],
+            "options": [{ "name": "Size", "values": ["M", "L"] }],
+            "variants": [
+                { "sku": "BX-M", "options": { "Size": "M" } },
+                { "sku": "BX-L", "options": { "Size": "L" } }
+            ]
+        }
+    ]
+}
+```
+
+- **New products** need `name`, `price`, `images`, `category` and `weightGrams`. On an existing product, a field you leave out keeps its value. Sending the same products twice creates each one once.
+- **Nothing is deleted.** A product you leave out stays as it is. `status: "UNPUBLISHED"` takes a product off sale, and `"PUBLISHED"` puts it back.
+- **Variants** you leave out stay. New option values and variants are added. Option names (Size, Colour) can only be changed in the store (`OPTION_TYPES_CHANGED`).
+- **Stock is separate.** New products and variants start at 0, so send their stock next.
+- **Branches.** `branchId` in the body fills that branch's own copy; left out, it fills the main store. Each branch sells its own copies, so send a product to every branch that sells it.
+- **Prices** are in the store's own currency (`CURRENCY_MISMATCH` otherwise), with at most two decimals (`PRICE_TOO_PRECISE`).
+- **Pictures** must come from Waysdrop's own address or a host Waysdrop has allowed (`IMAGE_HOST_NOT_ALLOWED` otherwise). They are copied in the background, and `imagesPending` is `true` until that finishes. A variant's picture must also be in `images`, and it is set when you send the product again after the copy.
+- Names and categories are saved with a capital on each word, as in the store's own form.
+- **Each product succeeds or fails on its own** (`CREATED`, `UPDATED`, `UNCHANGED`, `FAILED`). When one fails, some of its fields may already be saved: fix it and send it again.
+
+Row codes: `FIELDS_REQUIRED`, `PRICE_REQUIRED`, `PRICE_TOO_PRECISE`, `CURRENCY_MISMATCH`, `ATTRIBUTES_INVALID`, `OPTIONS_AND_VARIANTS`, `OPTION_TYPES_CHANGED`, `VARIANT_OPTIONS`, `VARIANT_SKU_REPEATED`, `VARIANT_IMAGE`, `IMAGE_HOST_NOT_ALLOWED`, `IMAGE_REFUSED` (a picture could not be used), `SKU_OF_DELETED_PRODUCT`, `DUPLICATE_ROW`, `TRY_AGAIN`. `REFUSED` covers any other rule of the store's product form, and its message says which.
+
+## Shopper sign-in
+
+Shoppers sign in with a one-time code, sent by text message or email.
+
+```typescript
+const sent = await sf.shoppers.sendCode(storeId, {
+    phone: "+2348000000000",
+    shopperIp: shopperIpAddress, // the shopper's own IP, not your server's
+});
+// ask the shopper for the 6-digit code, then:
+const session = await sf.shoppers.verify(storeId, {
+    phone: "+2348000000000",
+    loginId: sent.loginId,
+    code,
+});
+// keep session.shopperToken on your server, for this shopper only
+```
+
+- Send exactly one of `phone` (with its country code) and `email` (`CONTACT_REQUIRED` otherwise). The answer is the same whether or not the contact has a Waysdrop account.
+- The code lasts `expiresInSeconds` (5 minutes on live).
+- **The shopper token** goes in the `X-Shopper-Token` header. It lasts 30 minutes (`expiresAt`) and works only with your key and this store. Keep it on your server; never put it in a URL or show it to anyone else. When it runs out or is refused, you get `401 SHOPPER_TOKEN_INVALID`: sign the shopper in again.
+- **Ordering needs a phone sign-in.** An email sign-in (`canOrder: false`) can read orders, but cannot place one or book a return (`403 PHONE_REQUIRED`).
+- An account with money in it or a staff role is refused with `403 PASSWORD_LOGIN_REQUIRED`: that shopper orders in the Waysdrop app.
+- A new account made by a phone sign-in takes the phone's country, never your store's.
+- `GET /shoppers/me` returns the shopper's name, masked phone and email, and their orders at your store, newest first.
+
+**Code limits.** Codes cost money to send, so they are capped (`429 LOGIN_RATE_LIMITED` past a cap):
+
+| Who | Limit |
+| --- | --- |
+| Your account (all keys and stores together) | 10 a minute, 120 an hour, 500 a day |
+| One shopper IP (send `shopperIp`) | 2 a minute, 10 an hour |
+| One contact, from your account | 5 an hour, 12 a day |
+| One contact, across every site | 10 an hour, 30 a day |
+
+After 10 wrong codes in 15 minutes (or 40 in a day) for one contact, codes for it are refused with `LOGIN_CODE_INVALID` until that time has passed. Send `shopperIp` so one shopper cannot use up your account's allowance.
+
+## Quote and order
+
+### 1. Quote the bag
+
+`POST /quote` prices a bag. It writes nothing and holds no stock. You can quote without a shopper token. With one, the quote includes the offers that shopper qualifies for.
+
+```typescript
+const items = [{ variantId, quantity: 1 }];
+const delivery = {
+    method: "DELIVERY",
+    address: { address: "1 Example Road, Ikeja, Lagos" },
+    speed: "STANDARD",
+} as const;
+const quote = await sf.orders.quote(storeId, { items, delivery, codes: ["WELCOME10"] }, { shopperToken });
+```
+
+- **Items:** 1 to 20. Each is a `variantId`, or a `productId` for a product without variants, plus a `quantity` (1 to 999).
+- **Delivery:** `{ "method": "DELIVERY", "address": {...}, "speed": "PRIORITY" | "STANDARD" | "SCHEDULED" }`. `SCHEDULED` also needs `date` (`YYYY-MM-DD`) and `slot` (such as `"10:00 - 12:00"`, in the store's time zone). Without an address, the items are priced and the delivery is not.
+- **Pickup:** `{ "method": "PICKUP", "branchId": "..." }`. An item can be collected only at the store or branch that sells it. Another branch is `422 PICKUP_BRANCH_MISMATCH`, with `soldBy` naming the right ones. A pickup takes no address, speed, date or slot (`DELIVERY_OPTIONS_INVALID`).
+- **Codes:** up to 5. **Only offers and codes your store pays for apply on your site.** Waysdrop's own offers, promo codes and vouchers work in the Waysdrop app only: such a code comes back in `refusedCodes` with `reasonCode: STORE_FUNDED_ONLY`.
+- **Shipments.** Items sold by different branches become separate shipments, and each becomes its own order, all paid together. A shipment's `status` is `PRICED`, `NEEDS_ADDRESS` or `BLOCKED`. Its `issues` and each line's `issue` say what is wrong (for example `INSUFFICIENT_STOCK` with the `available` count).
+- **Opening hours.** A closed seller's order is still placed. It goes to the seller when they open (`opening.opensAt`).
+- **`orderable: true`** means every shipment is priced and nothing is wrong. Show `totals.total`, then send `expectedTotalMinor` and `currency` back with the order.
+
+### 2. Place the order
+
+`POST /orders` needs a shopper token (from a phone sign-in) and an `Idempotency-Key`. **Make one key per checkout and reuse it on every retry.** You will never get two orders or two charges.
+
+```typescript
+const checkoutKey = randomUUID(); // store it with the shopper's checkout
+try {
+    const placed = await sf.orders.create(
+        storeId,
+        {
+            items,
+            delivery,
+            codes: ["WELCOME10"],
+            expectedTotalMinor: quote.expectedTotalMinor,
+            currency: quote.currency,
+            returnUrl: "https://shop.example/checkout/done",
+            cancelUrl: "https://shop.example/bag",
+        },
+        { shopperToken, idempotencyKey: checkoutKey },
+    );
+    // redirect the shopper to placed.paymentUrl
+} catch (err) {
+    if (isWaysdropError(err, "TOTAL_CHANGED")) {
+        // quote again, show the new total, and ask the shopper to confirm
+    }
+}
+```
+
+- If the total has changed since the quote, you get `409 TOTAL_CHANGED` with the new total, and nothing is placed.
+- `returnUrl` and `cancelUrl` must be `https` and on one of the allowed origins of your public key (`*` does not count). Otherwise you get `422 RETURN_URL_NOT_ALLOWED`.
+- `payOnDelivery: true` works only when every shipment in the quote has `payOnDelivery.available: true`.
+- `503 PAYMENT_START_FAILED` means the order is kept but its payment page did not open. Retry with the same key.
+- `409 INSUFFICIENT_STOCK` means an item sold out since the quote (`details.stores` names the lines). Quote again.
+- The answer lists one order per seller, the totals, `paymentUrl` (`null` when nothing is due now) and `payBefore`.
+
+## Payment and the return to your site
+
+Send the shopper to `paymentUrl`. **Stock is held for 30 minutes** (until `payBefore`). An order not paid by then is cancelled and its stock goes back on sale.
+
+After paying, the shopper comes back to `returnUrl?ref=<payment reference>`. A shopper who cancels comes back to `cancelUrl?ref=...`, except with payment providers that have no cancel link (`cancelUrlUsed: false`).
+
+**Coming back to `returnUrl` is not proof of payment.** Read the order (`payment: PAID`), or wait for the `checkout.paid` webhook, before you show the order as paid.
+
+### Follow the order
+
+`GET /orders/{orderId}` with a shopper token reads that shopper's order at your store. Without a token, it reads only orders placed through your account's API keys. Anything else is `404 ORDER_NOT_FOUND`.
+
+- `status`: `PENDING_PAYMENT`, `PENDING` (waiting for the store), `CONFIRMED`, `PROCESSING`, `COMPLETED`, `DECLINED`, `CANCELLED`.
+- `payment`: `PENDING`, `PAID`, `PAY_ON_DELIVERY`, `NOT_PAID`, `REFUNDING`, `REFUNDED`.
+- `preparation`: `PREPARING` or `READY_FOR_PICKUP` once the store starts.
+- `proofOfDelivery.step`: `NOT_YET`, `CODE_NEEDED` (the shopper gives their Waysdrop code at the handover), `DONE`, `NOT_NEEDED`. The code itself is never in this API.
+- `trackingUrl` for a delivery; `pickup` (place, ready since, last day to collect) for a pickup.
+
+**Refunds go to the shopper's Waysdrop wallet**, not back to their card. The one exception is a card paid through Stripe, which is refunded to that card. The shopper can use the wallet in the Waysdrop app. This API never spends a shopper's wallet.
+
+A store that is suspended or switched off gets `403 STORE_NOT_TRADING` on the catalogue (profile, branches, products, offers), stock reads and pushes, product sync, quotes, sign-in and orders. The store list (`GET /api/stores`) stays open. Reading orders and `shoppers/me` keeps working, so shoppers can still see their orders and refunds. A store set to "Unavailable" can still sign shoppers in, but its items show `STORE_UNAVAILABLE` until it is available again.
+
+## Returns
+
+Returns follow your store's return policy (on `GET /api/stores/{storeId}`) and Waysdrop's rules for the return window, items and reasons.
+
+1. **Check:** `GET /orders/{orderId}/return` (shopper token) says whether the order can be returned (`eligible`, or `reason` if not), which items and how many, the allowed reasons, and any return under way with its refund.
+2. **Quote:** `POST /orders/{orderId}/return/quote` with `items` (`orderItemId`, `quantity`), `reason` (`WRONG_ITEM`, `DAMAGED`, `NOT_AS_DESCRIBED`, `CHANGED_MIND`, `OTHER`) and an optional `note`. You get `quoteId`, `expiresAt`, the fee split (`total`, `storePays`, `shopperPays`) and `bookable`.
+3. **Book:** `POST /orders/{orderId}/return` (phone sign-in, `Idempotency-Key`) with `quoteId` and the same `reason`. Your store's share comes from your store wallet (`402 INSUFFICIENT_FUNDS` if it cannot cover it).
+
+**Only returns your store pays for in full can be booked here.** When the shopper pays any part of the fee (`bookable: false`), booking answers `409 RETURN_FEE_DUE`, and the shopper books that return in the Waysdrop app. If the terms changed since the quote, you get `409 RETURN_TERMS_CHANGED`: quote again.
+
+The shopper's refund for the items goes to their Waysdrop wallet once the items reach your store and you confirm them, or after 48 hours without an answer.
+
+## Webhooks
+
+Create an endpoint with `POST /v2/webhooks/endpoints` and name the events you want. Signatures, retries and replay work as for every other Waysdrop webhook (see [Webhooks](/get-started/webhooks)).
+
+**Orders.** Your endpoints get these for your store's orders:
+
+| Event | Sent when |
+| --- | --- |
+| `checkout.paid` | The shopper paid |
+| `order.created` | The order reached your store |
+| `order.accepted` | Your store accepted it |
+| `order.ready` | It is ready for the courier or for collection |
+| `order.declined` | Your store declined it |
+| `order.cancelled` | Cancelled by the shopper, your store or Waysdrop, or because your store did not answer in time |
+| `order.completed` | Delivered or collected |
+| `payment.refunded` | A refund to the shopper, one event per refund (also for a return) |
+
+An unpaid order cancelled after 30 minutes sends no `order.cancelled`, because your store never received it.
+
+**Catalogue.** These tell you to read something again:
+
+| Event | Sent when | `data.object` |
+| --- | --- | --- |
+| `product.updated` | A product is new, changed, or no longer on sale (`status: UNPUBLISHED`) | `id`, `storeId`, `slug`, `sku`, `name`, `status`, `updatedAt` |
+| `product.deleted` | A product was deleted (`status: DELETED`) | The same |
+| `inventory.updated` | What a branch can sell of one item changed | `id`, `storeId`, `branchId`, `productId`, `variantId`, `sku`, `available`, `stockState`, `updatedAt` |
+| `offer.updated` | An offer started, changed or ended (`live: false`) | `id`, `storeId`, `title`, `live`, `endsAt`, `updatedAt` |
+| `store.updated` | The store or a branch changed, or lists must be read again (`reload`) | `id`, `name`, `reload`, `updatedAt` |
+
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c1a",
+    "type": "inventory.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-11-25T10:30:00.000Z",
+    "livemode": true,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 27,
+    "data": {
+        "object": {
+            "object": "inventory",
+            "id": "0193b2f4-0000-7000-8000-00000000b002:0193b2f4-0000-7000-8000-00000000e301",
+            "storeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "branchId": "0193b2f4-0000-7000-8000-00000000b002",
+            "productId": "0193b2f4-0000-7000-8000-00000000e201",
+            "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+            "sku": "BX-M-BLK",
+            "available": 3,
+            "stockState": "LOW_STOCK",
+            "updatedAt": "2026-11-25T10:30:00.000Z"
+        }
+    }
+}
+```
+
+### The reload contract
+
+Catalogue events are hints, not the data. Follow these rules and your copy stays right:
+
+- **Read the rest from the API.** An event says what changed, not the new price or text. Read the product, the stock or the offers again.
+- **Expect about 10 seconds of delay.** Changes are checked every 10 seconds, and very large catalogues can take longer. Several changes to one item between two checks become one event with the latest state.
+- **Read lists again when told to.** A store gets at most 200 product events and 200 stock events per check. Above that, you get one `store.updated` with `reload: ["products"]` or `["inventory"]` instead. Read every list named in `reload` again, in full.
+- **Start with a full read.** You get a `store.updated` with `reload: ["products", "inventory", "offers"]` when Waysdrop starts watching your store (your first endpoint, or after nothing listened for a while), and when one of your endpoints for these events is created, turned back on, or subscribes to more of them. Every change after that comes as an event.
+- **Subscribe to `store.updated`.** Endpoints for the product or inventory events receive it anyway, so they never miss a `reload`. An endpoint for `offer.updated` alone should add `store.updated`.
+- **Offers change prices.** An offer that starts or ends sends one `offer.updated`, not a `product.updated` per product. A moving exchange rate sends nothing.
+- **Duplicates and order.** An event can arrive twice, or after a newer one. Keep the highest `sequence` for each `data.object.id` and drop anything lower. An `inventory` id is `<branchId>:<item id>`, not a UUID.
+- **Off sale and deleted.** `product.updated` with `status: UNPUBLISHED`, and `product.deleted`, name the product as it last was on sale. `slug`, `sku` and `name` are `null` if it never was.
+
+## Errors
+
+Errors use the standard `/api` error envelope. The machine-readable code is in `details.code`, sometimes with extra fields next to it (such as `details.total` on `TOTAL_CHANGED`). Switch on the code, not on the message. Row results of a stock push or product sync are not errors: read each row's `status`.
+
+| Status | Code | What to do |
+| --- | --- | --- |
+| 400 | `CONTACT_REQUIRED` | Send exactly one of `phone` and `email` |
+| 400 | `LOGIN_CODE_INVALID` | Wrong, expired or used code: ask for a new one |
+| 400 | `INVALID_CURSOR` | Start the list again without `cursor` |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` | Send a valid `Idempotency-Key` |
+| 401 | `SHOPPER_TOKEN_INVALID` | Sign the shopper in again |
+| 402 | `INSUFFICIENT_FUNDS` | Your store wallet cannot cover its share of the return |
+| 403 | `PHONE_REQUIRED` | Sign the shopper in with a phone to order or book a return |
+| 403 | `PASSWORD_LOGIN_REQUIRED` | The shopper orders in the Waysdrop app |
+| 403 | `STORE_NOT_TRADING` | The store is suspended or switched off. Catalogue, stock and sync calls are refused too: wait until it trades again |
+| 404 | `STORE_NOT_FOUND`, `BRANCH_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND` | Not yours, or does not exist |
+| 404 / 410 | `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED` | Quote the return again |
+| 409 | `TOTAL_CHANGED` | Quote again and show the new total |
+| 409 | `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | An item sold out or stopped selling since the quote: quote again |
+| 409 | `RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper books this return in the Waysdrop app |
+| 409 | `RETURN_NOT_ELIGIBLE`, `RETURN_TERMS_CHANGED` | Read the return status, or quote again |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different request |
+| 409 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | Wait `Retry-After` seconds, then retry with the same key |
+| 409 | `IDEMPOTENCY_RESPONSE_UNAVAILABLE` | It succeeded: read the result instead |
+| 422 | `ITEM_REQUIRED`, `DELIVERY_OPTIONS_INVALID`, `ADDRESS_REQUIRED`, `PICKUP_BRANCH_MISMATCH` | Fix the bag or the delivery |
+| 422 | `ADDRESS_PIN_MISMATCH` | The pin is far from the address text: confirm it |
+| 422 | `CURRENCY_UNAVAILABLE` | No rate for that currency right now |
+| 422 | `RETURN_URL_NOT_ALLOWED` | Use https on an allowed origin of your public key |
+| 422 | `POD_UNAVAILABLE`, `PAYMENT_UNAVAILABLE` | Pay on delivery or this payment cannot be used (`POD_UNAVAILABLE` is 409 when it was switched off since the quote) |
+| 429 | `LOGIN_RATE_LIMITED`, `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | Slow down: see the limits below |
+| 503 | `PAYMENT_START_FAILED` | The order is kept: retry with the same `Idempotency-Key` |
+
+## Limits
+
+| Routes | Limit |
+| --- | --- |
+| Catalogue and stock reads | 240 a minute |
+| Stock push and product sync | 30 a minute |
+| Quote | 120 a minute; also 120 quotes a minute per API key (`QUOTE_RATE_LIMITED`) |
+| Different codes tried | 60 different codes per 10 minutes per API key (`PROMO_RATE_LIMITED`) |
+| Sign-in code and verify | 30 a minute, plus the code limits above |
+| `shoppers/me` | 120 a minute |
+| Place an order | 60 a minute |
+| Read an order | 240 a minute |
+| Return status | 120 a minute |
+| Return quote and booking | 30 a minute |
+
+**Billing.** Placing an order and booking a return are metered as API usage (each successful call). Every other Storefront call is not billed, but all of them count toward your key's quota.
+
+Route limits count requests from one IP address; the per-key and sign-in limits count across all your servers. A `429` carries `Retry-After`. Other sizes: up to 500 stock rows per push, 100 products per sync, 20 items and 5 codes per bag, 50 ids per product filter. `Idempotency-Key` is 1 to 255 characters of letters, digits and `_ . : -`, and a completed answer is replayed for 24 hours (with `Idempotent-Replayed: true`).
