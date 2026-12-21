@@ -72,7 +72,7 @@ curl "https://staging-api.waysdrop.com/api/stores/$STORE_ID/products?limit=20&ta
 
 ### Offers
 
-Only offers checkout applies by itself are listed: discounts, buy X get Y, quantity and spend tiers, gifts and free delivery. Each comes with a ready-to-show `title` ("15% off", "Buy 2, get 1 free"). Discount codes are never listed, because any code may be private. Offers that work only in the Waysdrop app are left out, so a page can be shorter than `limit`. `audience: PAST_BUYERS` means the buyer needs a delivered order from your store.
+Only offers checkout applies by itself and your store pays for are listed (Waysdrop's own offers never apply on your site): discounts, buy X get Y, quantity and spend tiers, gifts and free delivery. Each comes with a ready-to-show `title` ("15% off", "Buy 2, get 1 free"). Discount codes are never listed, because any code may be private. Offers that work only in the Waysdrop app are left out, so a page can be shorter than `limit`. Only two audiences are listed: `EVERYONE`, and `PAST_BUYERS` (the buyer needs a delivered order from your store). Offers for one shopper or for new customers are left out too.
 
 ## Stock
 
@@ -105,7 +105,7 @@ for (const row of pushed.items) {
 </CodeGroup>
 
 - **`available` is a whole count, not a change:** the units that can still be sold. Units held by unfinished Waysdrop orders stay held and are not part of it, so do not count them in.
-- **Send `expected` so you never oversell.** Waysdrop's count already leaves out units sold on Waysdrop since you last read it. A count your shop made before those sales would put them back. With `expected` (the `available` you last read), the row is set only if Waysdrop's count is still that. Otherwise the row comes back `CONFLICT` with `error.code: STOCK_CHANGED`, nothing is written, and `available` is the count Waysdrop has now. Take off what you sold and send again with that figure as `expected`.
+- **Send `expected` so you never oversell.** Waysdrop's count already leaves out units sold on Waysdrop since you last read it. A count your shop made before those sales would put them back. With `expected` (the `available` you last read), the row is set only if the `available` Waysdrop lists is still that, read under the same lock checkout takes. `expected` is compared with that listed figure, so for a variant capped by its product it is the smaller of the two counts. Otherwise the row comes back `CONFLICT` with `error.code: STOCK_CHANGED`, nothing is written, and `available` is the current listed figure, read under that lock. Take off what you sold and send again with that figure as `expected`.
 - A row already at its figure is `UNCHANGED`, whatever `expected` says.
 - **Each row succeeds or fails on its own:** `UPDATED`, `UNCHANGED`, `CONFLICT`, or `FAILED`. A failed row has an `error.code`:
 
