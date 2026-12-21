@@ -699,7 +699,7 @@ Optional query: `?currency=NGN` — display-only override for `*Display` fields 
 
 When `deliveryFeePayer` is `RECIPIENT` or `SPLIT`, the customer may receive their own checkout link (`deliveryFee.recipient.checkoutUrl`). Courier matching starts only when `matchingEligible: true`.
 
-Full flag matrix: [PARTNER_API_INTEGRATION.md](./partner/PARTNER_API_INTEGRATION.md#payment-flags-reference).
+Payment flags by goal: [Payment rails](/get-started/integration-guide#payment-rails) in the integration guide.
 
 <a id="pickup-confirmation"></a>
 
@@ -880,7 +880,7 @@ Nested `p2pDelivery`:
 }
 ```
 
-Refunds successful wallet payments back to the merchant wallet when applicable (native amount using **source payment FX** — see [multi-currency-money-ledger-guide.md](./multi-currency-money-ledger-guide.md)). A webhook event `p2p.delivery.cancelled` may be emitted if configured on the API key.
+Refunds successful wallet payments back to the merchant wallet when applicable (native amount using **source payment FX** — see [Money & currencies](/get-started/money-and-currencies#two-layers)). A webhook event `p2p.delivery.cancelled` may be emitted if configured on the API key.
 
 ### Cancellation rules
 
