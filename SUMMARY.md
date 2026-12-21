@@ -3,6 +3,7 @@
 ## Get started
 
 - [API keys](get-started/api-keys.mdx)
+- [Migrate from V1 to V2](get-started/migrate-to-v2.mdx)
 - [Multi-stop deliveries](get-started/multi-stop-deliveries.mdx)
 - [Storefront API](get-started/storefront.mdx)
 - [OAuth](get-started/oauth.mdx)

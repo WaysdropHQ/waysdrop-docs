@@ -3,13 +3,13 @@ title: Official SDKs
 description: Waysdrop Partner API client libraries
 ---
 
-Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop).
+Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop). Version 2.2.0 matches API 3.1.0 (multi-stop deliveries and the Storefront API). Coming from 1.x? See [Migrate from V1 to V2](/get-started/migrate-to-v2#10-upgrade-the-sdk).
 
 | Language             | Package                           | Install                                  |
 | -------------------- | --------------------------------- | ---------------------------------------- |
 | Node.js / TypeScript | `@waysdrop/sdk`                   | `npm install @waysdrop/sdk`              |
 | Python               | `waysdrop`                        | `pip install waysdrop`                   |
-| Go                   | `github.com/waysdrop/waysdrop-go` | `go get github.com/waysdrop/waysdrop-go` |
+| Go                   | `github.com/WaysdropHQ/waysdrop-go-sdk/v2` | `go get github.com/WaysdropHQ/waysdrop-go-sdk/v2` |
 | PHP                  | `waysdrop/sdk`                    | `composer require waysdrop/sdk`          |
 | Rust                 | `waysdrop`                        | `cargo add waysdrop`                     |
 | Dart / Flutter       | `waysdrop`                        | `dart pub add waysdrop`                  |
@@ -41,7 +41,7 @@ Configure allowed origins in the [API dashboard](https://api-dashboard.waysdrop.
 
 ## Webhooks
 
-Every SDK includes `verifySignature` and `parseWebhook`. Always verify against the **raw request body** — re-serializing JSON breaks signature validation.
+Every SDK includes `verifySignature` and `parseWebhook` for the **legacy** `{ event, data }` body (`x-waysdrop-signature`, signed with your API key). They do not verify the v2 `Waysdrop-Signature` header: for v2 endpoints verify it as described in [Webhooks](/get-started/webhooks#verify-the-signature). Always verify against the **raw request body** — re-serializing JSON breaks signature validation.
 
 ```typescript
 import { verifySignature, parseWebhook } from "@waysdrop/sdk/webhooks";
@@ -57,7 +57,7 @@ OAuth ships as a **separate import** in SDK v1.1+. It does not change Partner AP
 | -------- | --------------------------------------------------------------------- |
 | Node.js  | `import { OAuthClient, generatePkcePair } from "@waysdrop/sdk/oauth"` |
 | Python   | `from waysdrop.oauth import OAuthClient, generate_pkce_pair`          |
-| Go       | `github.com/waysdrop/waysdrop-go/oauth`                               |
+| Go       | `github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth`                      |
 | PHP      | `Waysdrop\OAuth\Client`                                               |
 | Rust     | `waysdrop::oauth`                                                     |
 | Dart     | `package:waysdrop/oauth.dart`                                         |
@@ -84,7 +84,7 @@ Full HTTP flow: [OAuth](/get-started/oauth). Contract: [waysdrop-api-spec `opena
 
 ## Typings
 
-v1 SDKs ship typed responses for all 18 Partner API methods plus webhook envelopes. OAuth adds typed `TokenResponse`, `UserInfo`, and discovery documents.
+The SDKs ship typed requests and responses for the Partner API methods (including multi-stop deliveries and the Storefront API) plus webhook envelopes. OAuth adds typed `TokenResponse`, `UserInfo`, and discovery documents.
 
 ## API spec (source of truth)
 

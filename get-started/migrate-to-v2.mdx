@@ -1,0 +1,527 @@
+---
+title: "Migrate from V1 to V2"
+description: "Everything an existing partner changes for Partner API 3.x and SDK 2.x, with a before and after request for each change and a checklist"
+---
+
+This guide is for partners who integrated before V2: API 2.x with SDK 1.x. **V2 is API 3.0.0, and 3.1.0 adds the Storefront API.** Both are on the live API. Staging is the test environment, so you can finish the work and test it there first.
+
+Most routes keep their path and name. A few things change shape, and a few old requests are now refused. Work through the **Breaking** rows first: an integration that does nothing can fail on live.
+
+| # | Change | Breaking? | You do |
+| - | ------ | --------- | ------ |
+| [1](#1-weight-replaces-package-size) | Package `weight { value, unit }` replaces `size` | **Yes** | Send `weight` on create; stop reading `size` |
+| [2](#2-multi-stop-deliveries) | Multi-stop deliveries: one courier, up to 10 pickups and 20 drop-offs | No | Use them when you book many drop-offs |
+| [3](#3-the-storefront-api) | Storefront API under `/api/stores` | No | Use it to sell your store on your site |
+| [4](#4-the-idempotency-key) | `Idempotency-Key` is required on the routes that book or pay | **Yes**, for the new routes | Send a UUID per action, reuse it on retries |
+| [5](#5-webhooks-v2) | Webhooks v2: new event types, envelope and signature | No, per endpoint | Move each endpoint when you are ready |
+| [6](#6-errors) | One error shape and stable codes | **Yes**, if you read removed fields | Switch on `details.code`; drop `url`, `environment`, `ip` |
+| [7](#7-money-and-currencies) | Exact money as `{ amountMinor, currency }` | No | Parse minor units as integers |
+| [8](#8-reads-and-behaviours-to-recheck) | Reads, pickup codes, photos and keys behave differently | **Yes**, some rows | Check the table |
+| [9](#9-deprecated-fields-and-timelines) | Deprecated fields | No | Stop depending on them |
+| [10](#10-upgrade-the-sdk) | SDK 2.x | **Yes**, for 1.x code | Upgrade, then re-compile |
+
+<Note>
+Everything in sections 1 to 9 is on the live API. The SDKs are a separate release: see [section 10](#10-upgrade-the-sdk).
+</Note>
+
+## 1. Weight replaces package size
+
+**Breaking.** A package no longer has a `size`. It has the weight of **one unit** as `{ value, unit }`, and that weight prices the delivery.
+
+**Before**
+
+```bash
+curl -X POST https://api.waysdrop.com/api/package \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Running shoes", "quantity": 1, "value": 25, "size": "MEDIUM" }'
+```
+
+`size` was `SMALL`, `MEDIUM` or `LARGE`.
+
+**After**
+
+```bash
+curl -X POST https://api.waysdrop.com/api/package \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Running shoes", "quantity": 1, "value": 25, "weight": { "value": "1.2", "unit": "kg" } }'
+```
+
+| `unit` | Meaning                              |
+| ------ | ------------------------------------ |
+| `kg`   | Kilograms                            |
+| `g`    | Grams                                |
+| `lb`   | Pounds                               |
+| `t`    | Metric tonnes (1 t = 1000 kg)        |
+| `l`    | Litres, counted as 0.98 kg per litre |
+
+- `weight` is **required on create**. On an edit, leaving it out keeps the current weight.
+- `value` is above 0 with at most 5 decimal places. Send it as a string so it is never rounded on the way.
+- A body with a `size` that is not null is `400 PACKAGE_SIZE_REMOVED` (`details.field` is `size`), **even when `weight` is also sent**. A missing or null `size` is accepted, so you can remove it from your code before you add `weight`.
+- No weight, an unknown `unit` or a bad `value` is `400 PACKAGE_WEIGHT_INVALID`. One unit over the platform limit is `422 PACKAGE_TOO_HEAVY` (`details.maxKg`).
+- Package responses carry `weight` (kilograms, as a string) and `weightDetail` (`{ kg, display: { value, unit } }`, the weight as you entered it). They never carry `size`. A package saved before V2 has no entered unit, and shows its kilograms.
+- The package `value` is optional now: leave it out and it is 0 (no declared value). The delivery price does not depend on it.
+- `POST /api/pricing` with `packagesId` prices your saved packages exactly as `POST /api/request` would, so quote with the same body you book with.
+
+Details: [Create or edit a package](/api-reference/api#7-create-or-edit-package).
+
+## 2. Multi-stop deliveries
+
+Additive. Before, `POST /api/request` made one delivery from one pickup to one drop-off, so ten drop-offs meant ten requests, ten couriers and ten wallet debits. `POST /api/request` still works the same way. For several drop-offs there are now two routes:
+
+**Before**
+
+```bash
+# once per drop-off
+curl -X POST https://api.waysdrop.com/api/request \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{ "origin": "12 Allen Avenue, Ikeja, Lagos", "destination": "45 Admiralty Way, Lekki, Lagos", "packagesId": ["…"] }'
+```
+
+**After**
+
+```bash
+# 1. Price it. Free; creates only a quote, good for 15 minutes.
+curl -X POST https://api.waysdrop.com/api/deliveries/quote \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "pickups": [{ "ref": "shop", "address": { "address": "12 Allen Avenue, Ikeja, Lagos" },
+                  "packages": [{ "ref": "shoes", "packageId": "…" }, { "ref": "rice", "packageId": "…" }] }],
+    "dropoffs": [
+      { "address": { "address": "45 Admiralty Way, Lekki, Lagos" }, "recipient": { "name": "Ada Obi", "phone": "+2348000000000" }, "packageRefs": ["shoes"] },
+      { "address": { "address": "7 Awolowo Road, Ikoyi, Lagos" }, "recipient": { "name": "Tunde Bello", "phone": "+2348000000001" }, "packageRefs": ["rice"] }
+    ]
+  }'
+
+# 2. Book it. One courier, one payment, one delivery.
+curl -X POST https://api.waysdrop.com/api/deliveries \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: 6f2b8c1e-4a7d-4d1b-9f3e-2c5a7b9d0e11" \
+  -H "Content-Type: application/json" \
+  -d '{ "quoteId": "<quoteId from the quote>", "payment": { "method": "CHECKOUT", "callbackUrl": "https://shop.example/done" } }'
+```
+
+What you need to know when you move:
+
+- Up to **10 pickups and 20 drop-offs** (21 stops) are one delivery with one courier. Drop-offs that need a different vehicle, timing or courier are separate deliveries.
+- Packages are the ones you saved with `POST /api/package`, priced by weight ([section 1](#1-weight-replaces-package-size)).
+- `payment.method` is `WALLET` (needs the key's `wallet:spend` scope, else `403 API_KEY_SCOPE_REQUIRED`) or `CHECKOUT`.
+- A drop-off that is completed with its delivery code needs a phone (`recipient.phone`), or the request is `422 RECIPIENT_PHONE_REQUIRED`.
+- `GET /api/deliveries/{deliveryId}` and `GET /api/deliveries` gain `engine` on every delivery. For `V2` deliveries the detail adds `stops`, `planVersion` and `outcome`, and each list item adds `stopCount`. Every delivery you create now, with `POST /api/request` or `POST /api/deliveries`, is `V2`.
+- Per-stop progress arrives as webhook v2 events ([section 5](#5-webhooks-v2)): `delivery.stop.arrived`, `delivery.stop.completed`, `delivery.stop.failed` and `delivery.plan.changed`, then one of `delivery.delivered`, `delivery.partially_delivered` or `delivery.failed`. A legacy-format endpoint gets `delivery.delivered` at the end in all three cases, with `outcome` (`ALL`, `SOME` or `NONE`), and none of the stop events.
+
+Full guide: [Multi-stop deliveries](/get-started/multi-stop-deliveries).
+
+## 3. The Storefront API
+
+Additive. A store that has its own website can read its catalogue, offers and branch stock, push products and stock, sign shoppers in with a code, quote a bag, place an order with a hosted payment page, follow it, and book returns the store pays for.
+
+**Before.** There was no partner route for it. The shopping routes (`/v2/checkout-sessions`, `/v2/orders`) never accepted an API key, and still don't: they answer `403 API_KEY_ROUTE_NOT_ALLOWED`.
+
+**After**
+
+```bash
+curl https://api.waysdrop.com/api/stores -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+- 18 operations under `/api/stores`, **secret key only**. Another account's store is `404`.
+- Shopper routes also take `X-Shopper-Token`.
+- Unlike the rest of the API, an **unknown body or query field is `400`**.
+- Placing an order and booking a return are billable (each `2xx` is metered). Every other Storefront call is not.
+- Five new webhook types tell you to read the catalogue again: `product.updated`, `product.deleted`, `inventory.updated`, `offer.updated` and `store.updated` ([section 5](#5-webhooks-v2)).
+
+Full guide: [Storefront API](/get-started/storefront).
+
+## 4. The idempotency key
+
+**Breaking for the routes below.** Before V2 no `/api/*` route needed an `Idempotency-Key`. You protected a booking with `externalReference`. Now the routes that book or move stock **require** the header, and a missing one is `400 IDEMPOTENCY_KEY_REQUIRED`.
+
+| Route                                                     | Key                         |
+| --------------------------------------------------------- | --------------------------- |
+| `POST /api/deliveries` (multi-stop booking)               | **Required**                |
+| `PUT /api/stores/{storeId}/branches/{branchId}/stock`     | **Required**                |
+| `POST /api/stores/{storeId}/products/sync`                | **Required**                |
+| `POST /api/stores/{storeId}/orders`                       | **Required**                |
+| `POST /api/stores/{storeId}/orders/{orderId}/return`      | **Required**                |
+| `POST /api/request`                                       | Optional, and worth sending |
+| `POST /v2/webhooks/endpoints`                             | Not supported: a retry creates a second endpoint |
+
+**Before**
+
+```bash
+curl -X POST https://api.waysdrop.com/api/request \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{ "externalReference": "order-48291", "…": "…" }'
+```
+
+**After**
+
+```bash
+curl -X POST https://api.waysdrop.com/api/deliveries \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: 6f2b8c1e-4a7d-4d1b-9f3e-2c5a7b9d0e11" \
+  -H "Content-Type: application/json" \
+  -d '{ "quoteId": "…", "payment": { "method": "WALLET" }, "externalReference": "order-48291" }'
+```
+
+Rules, the same on every route that takes a key:
+
+- Make **one key per user action** (a UUID), store it with your order, and send the same key on every retry. 1 to 255 characters of letters, digits and `_ . : -`, else `400 IDEMPOTENCY_KEY_INVALID`.
+- A key belongs to your account **and the API key** that sent it. Another key is another key space.
+- Same key, same request, finished: you get the first answer back, with `Idempotent-Replayed: true`, for 24 hours. A retry never books or charges twice.
+- Same key, a different request: `409 IDEMPOTENCY_KEY_REUSED`. Same key while the first call still runs: `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After: 2`; retry with the same key.
+- If the first attempt failed, nothing is stored and the same key runs again.
+- On `POST /api/request`, a key makes a retry return the same delivery (and, for an unpaid `CHECKOUT`, the same checkout link) instead of creating a second one. Without one, every call creates. `externalReference` keeps working there as before.
+
+<Note>
+Server release 85 also made the key required on the Waysdrop apps' own money-out routes (withdrawals, WaysPay transfers and paying a pay-on-delivery order from the wallet). Those are not Partner API routes and an API key cannot call them, so there is nothing to change for them.
+</Note>
+
+More: [Errors, idempotency](/get-started/errors#idempotency).
+
+## 5. Webhooks v2
+
+Additive, and **per endpoint**. Your existing endpoint keeps receiving the old `{ "event", "data" }` body, signed with `x-waysdrop-signature`, until you switch it. No end date is set for the old format ([section 9](#9-deprecated-fields-and-timelines)).
+
+What v2 gives you: a versioned envelope with an `id` to dedupe on and a `sequence` per resource, 29 event types, a timestamped signature with two-secret rotation, several endpoints per account with their own subscriptions, delivery logs, resend, replay and ping, and retries for up to 3 days.
+
+**Before**: a legacy body and its signature.
+
+```http
+POST /hooks/waysdrop
+x-waysdrop-signature: 7f180019583a154433a360d5f4ee6e3470e78c01e94c6879783641c024c28af3
+
+{"event":"p2p.delivery.created","data":{"status":"REQUEST_CREATED","trackingId":"P2P-TEST-001","deliveryId":"550e8400-e29b-41d4-a716-446655440000"}}
+```
+
+```js
+// hex( HMAC-SHA256( rawBody, your API key ) ), no timestamp
+const expected = crypto.createHmac("sha256", process.env.WAYSDROP_SECRET_KEY).update(rawBody).digest("hex");
+```
+
+**After**: a v2 envelope and its signature.
+
+```http
+POST /hooks/waysdrop
+Waysdrop-Event-Id: evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c00
+Waysdrop-Event-Type: delivery.created
+Waysdrop-Signature: t=1764064800,v1=<hex>
+
+{
+  "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c00",
+  "type": "delivery.created",
+  "apiVersion": "2026-11-25",
+  "createdAt": "2026-11-25T10:30:00.000Z",
+  "livemode": true,
+  "account": { "id": "…" },
+  "sequence": 1,
+  "data": { "object": { "object": "delivery", "id": "…", "trackingId": "WD-P2P-7Q2K9X", "status": "PACKAGE_COLLECTED", "fee": { "amountMinor": "1250", "currency": "USD" }, "…": "…" } }
+}
+```
+
+```js
+// hex( HMAC-SHA256( "whsec_…" endpoint secret, t + "." + rawBody ) ), within 300 s of now
+```
+
+The full check, in order, with code: [Verify the signature](/get-started/webhooks#verify-the-signature). Use your endpoint secret (`whsec_…`), not your API key.
+
+### Switch an endpoint
+
+1. **Find it.** `GET /v2/webhooks/endpoints` lists your endpoints. The one that still sends the old body has `format: "legacy"`.
+2. **Write the v2 handler.** Read the raw body, verify `Waysdrop-Signature`, dedupe on `id`, and ignore a `sequence` lower than the last one you applied for that resource. Map the event names with the table below.
+3. **Try it on staging first.** Create a v2 endpoint there with `POST /v2/webhooks/endpoints` and send it a `ping`. You can also keep your legacy endpoint and add a v2 endpoint on a second URL, and compare.
+4. **Switch.** One way, and the old signature stops with it:
+
+```bash
+curl -X PATCH https://api.waysdrop.com/v2/webhooks/endpoints/$ENDPOINT_ID \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{ "format": "v2", "enabledEvents": ["delivery.created", "delivery.assigned", "delivery.collected", "delivery.in_transit", "delivery.delivered", "delivery.cancelled", "payment.refunded"] }'
+```
+
+If the endpoint had no `whsec_` secret yet, the answer carries one in `secret`. **It is shown once**: store it. Send `enabledEvents` with `format: "v2"`; without `format: "v2"` it is `409 WEBHOOK_LEGACY_EVENTS_FIXED`. Rotate later with `POST /v2/webhooks/endpoints/{id}/secret/rotate`. See [Webhook endpoints](/api-reference/webhooks).
+
+### Event names
+
+| Legacy event                                          | v2 type                  |
+| ----------------------------------------------------- | ------------------------ |
+| `p2p.delivery.created`, `errand.delivery.created`     | `delivery.created`       |
+| `delivery.request.accepted`                           | `delivery.assigned`      |
+| `delivery.collected`                                  | `delivery.collected`     |
+| `delivery.in.transit`                                 | `delivery.in_transit`    |
+| `delivery.delivered`                                  | `delivery.delivered`     |
+| `p2p.delivery.cancelled`, `errand.delivery.cancelled` | `delivery.cancelled`     |
+| `order.created`                                       | `order.created`          |
+| `order.confirmed`                                     | `order.accepted`         |
+| `order.declined`                                      | `order.declined`         |
+| `order.cancelled`                                     | `order.cancelled`        |
+| `checkout.paid`                                       | `checkout.paid`          |
+| `payment.received`                                    | `payment.succeeded`      |
+| `refund.processed`                                    | `payment.refunded`       |
+
+- **Legacy only** (a v2 endpoint never gets them): `delivery.request.declined`, `delivery.awaiting.collection`, `delivery.reassignment.*` and `order.requested`.
+- **New in v2:** `delivery.partially_delivered`, `delivery.failed`, `delivery.stop.arrived`, `delivery.stop.completed`, `delivery.stop.failed`, `delivery.plan.changed`, `order.ready`, `order.completed`, `checkout.cancelled`, `ping` and the five storefront types. `order.ready` is sent now (it was listed as reserved).
+- `payment.failed` is in the catalogue and you can subscribe to it, but the server sends no `payment.failed` event today. Do not rely on it.
+
+### What else changes in the body
+
+- **Money** is `{ "amountMinor": "150000", "currency": "NGN" }`, never a float ([section 7](#7-money-and-currencies)).
+- **Addresses** are a fixed projection with `city` and **`lon`** (not `lng`, and not the REST `PartnerAddress` shape).
+- **Snapshots, not deltas:** `data.object` is the whole object at that moment, and `data.previous` holds only what changed.
+- **No codes:** payloads never carry proof, collection or delivery codes, proof images, IP addresses or courier contact details.
+- **Cancel refunds:** for a delivery created through V2, the legacy `p2p.delivery.cancelled` has no refund fields. The refund arrives as its own `refund.processed` (v2: `payment.refunded`).
+- The legacy `p2p.delivery.created` of a V2 delivery omits `userId`, `profileId` and `paymentMethodType`.
+- The legacy `payment.received` has `amountDisplay` in the paid currency (`currencyCode`), with `amountUsd` as its USD value. It used to read `amount` as USD.
+
+Full catalogue and payloads: [Webhooks](/get-started/webhooks).
+
+## 6. Errors
+
+**Breaking** only if you read fields that were removed.
+
+**Before**: `/api/*` errors carried `url`, `environment`, `ip` and `health`, and partners often matched on `message`.
+
+```json
+{
+    "statusCode": 422,
+    "method": "POST",
+    "timestamp": "2026-11-10T09:30:00.000Z",
+    "path": "/api/request",
+    "url": "https://api.waysdrop.com/api/request",
+    "message": "Insufficient balance",
+    "details": { "error": "Unprocessable Entity", "statusCode": 422 },
+    "environment": "live"
+}
+```
+
+**After**
+
+```json
+{
+    "statusCode": 422,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
+    "method": "POST",
+    "timestamp": "2026-12-21T09:30:00.000Z",
+    "path": "/api/request",
+    "message": "Insufficient balance",
+    "details": { "error": "Unprocessable Entity" }
+}
+```
+
+Most errors now also carry a stable code in `details`:
+
+```json
+{
+    "statusCode": 400,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c94",
+    "method": "POST",
+    "timestamp": "2026-12-21T09:30:00.000Z",
+    "path": "/api/package",
+    "message": "Package size is no longer accepted. Send weight {value, unit} instead",
+    "details": { "code": "PACKAGE_SIZE_REMOVED", "field": "size" }
+}
+```
+
+- **Switch on `details.code`** (on `/v2` routes, on `code`). Never match `message`: wording changes. A code can be added at any time, so handle the ones you know and fall back on the HTTP status.
+- **`url`, `environment`, `ip` and `health` are gone** from the body, and `path` has no query string. Use `correlationId` (also the `X-Correlation-Id` header): quote it to support.
+- **Quota errors** put the quota in `details.quota` (`limit`, `remaining`, `resetAt`, `resetIn`), not at the top level.
+- **`/v2/*` routes** return RFC 9457-style bodies (`type`, `title`, `status`, `detail`, `code`, `correlationId`, `errors[]`). The webhook endpoint routes are `/v2`.
+- **Validation** is one `message` string with the fields joined by `; `.
+- **New codes** you will meet in this migration: `PACKAGE_SIZE_REMOVED`, `PACKAGE_WEIGHT_INVALID`, `PACKAGE_TOO_HEAVY`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`, `API_KEY_SCOPE_REQUIRED`, `API_KEY_ROUTE_NOT_ALLOWED`, `RECIPIENT_PHONE_REQUIRED`, `QUOTE_EXPIRED`, `POD_UNAVAILABLE`, `CHECKOUT_LINK_UNAVAILABLE`, `PHOTO_LINK_EXPIRED`, `UPLOAD_TICKET_REQUIRED` and, for the storefront, `STORE_NOT_FOUND`, `STORE_NOT_TRADING`, `SHOPPER_TOKEN_INVALID`, `TOTAL_CHANGED`, `INSUFFICIENT_STOCK`.
+
+Full reference: [Errors](/get-started/errors).
+
+## 7. Money and currencies
+
+The two money layers of [Money & currencies](/get-started/money-and-currencies) are unchanged: catalog amounts are USD, the merchant wallet is in its own currency, `?currency=` only adds `*Display` fields. What is new is **how exact amounts are written** wherever V2 added them.
+
+**Before**: `/api/*` amounts are decimal numbers or strings.
+
+```json
+{ "value": "25", "costs": { "total": "4.75" } }
+```
+
+**After**: multi-stop, storefront, `/v2` routes and v2 webhooks use minor units.
+
+```json
+{ "total": { "amountMinor": "475", "currency": "USD" } }
+```
+
+- `amountMinor` is an **integer as a string** (it can exceed 2^53) in the currency's smallest unit: `"475"` USD is $4.75, `"1500000"` NGN is ₦15,000.00. Zero-decimal currencies have no minor part.
+- Parse it with a big-integer type, and never with a float. The SDKs have `parseMinorUnits` and `minorUnits` for it.
+- Send amounts you owe back the same way: the pay on delivery `amount` of a drop-off is `{ "amountMinor": "1500000", "currency": "NGN" }`, in the quote's currency.
+- The existing `/api/*` routes keep their decimal amounts and their `*Display` companions. You do not need to change those.
+- Paying from your merchant wallet needs the key's **`wallet:spend`** scope. A request that pays with `WALLET`, or one that leaves `paymentMethodType` out and ends up debiting the wallet, is `403 API_KEY_SCOPE_REQUIRED` without it. `CHECKOUT` always works. The account owner switches it per key in the API dashboard: [Wallet payments](/get-started/api-keys#wallet-payments-walletspend).
+- Pay on delivery on `POST /api/request` is capped per drop-off for API keys (USD 10,000 by default, compared at the declared value's USD equivalent). Over it is `422 POD_UNAVAILABLE` with `details.reason` `OVER_DROP_LIMIT` and `details.limitUsd`, and nothing is created or charged.
+
+## 8. Reads and behaviours to recheck
+
+None of these changes a route or a field name, but each can change what your code sees.
+
+| Area | What changed | You do |
+| ---- | ------------ | ------ |
+| **API key reach** | A key can call only the Partner API routes. Anything else, such as the app's shopping routes, is `403 API_KEY_ROUTE_NOT_ALLOWED`. | Call only `/api/*`, `/v2/webhooks/*` and `POST /file/bulk-upload` with a key |
+| **Delivery reads** | `GET /api/deliveries/{id}`, `GET /api/deliveries` and cancel cover deliveries your account created through the API, with **any of its keys**, and never app bookings (`404`, as for an unknown id). The list used to show only the calling key's deliveries. | If you run several integrations on one account, filter on your own `externalReference` |
+| **Search** | `GET /api/deliveries?search=` matches the **start** of the tracking code, not any part of it. | Search from the start, or use `externalReference` |
+| **Revoked keys** | A revoked key stops at once, but its deliveries stay readable with your other keys. Its legacy webhook endpoint stops; v2 endpoints are per account and keep sending. | Nothing, unless you relied on them vanishing |
+| **Courier position** | `courier.currentLocation` and `courier.eta` are `null` when the Waysdrop app would not show them: for a store order before it is collected, while the courier has another job or hands the order to another courier, and after delivery or cancel; for errands and deliveries booked in the app, after delivery or cancel. Shown positions are rounded to 4 decimals. | Accept `null` at any time; use `status` for progress |
+| **Pickup codes** | The courier holds the pickup code, not your staff. With `requireCollectionProofCode` `true` (the default) the pickup contact gets an SMS and email link and confirms it. `proofCode` is `null` for a courier pickup (in the legacy `delivery.awaiting.collection` and in `proofs[].code`). | Stop showing or forwarding `proofCode`; send a working phone or email for the pickup contact; resend the link with `POST /api/deliveries/{deliveryId}/collection-link` |
+| **Delivery code** | The legacy `delivery.collected` webhook always has `deliveryCode: null`. The recipient gets the code from Waysdrop. | Stop reading it |
+| **Statuses** | `DeliveryStatus` has 13 values: `ACCEPTED` never existed and is removed; `REASSIGNING`, `ORDER_ASSIGNED`, `ORDER_CONFIRMED`, `ORDER_COLLECTED`, `AWAITING_CONFIRMATION` and `PACKAGE_ASSIGNED` are listed. The legacy `delivery.collected.status` can be `ORDER_COLLECTED`. | Accept every value; new ones can be added |
+| **Photos** | Delivery photos are private. `image` and `proofImage` are signed addresses that work for 15 to 30 minutes, then answer `403 PHOTO_LINK_EXPIRED`. **Breaking if you store them.** | Read the delivery again for a fresh address, or download the photo. Use the part before `?` as your cache key |
+| **Image upload** | `POST /file/bulk-upload` needs your secret key in `api-key`: a call without credentials is `401 UPLOAD_TICKET_REQUIRED`. With `?use=delivery` the photo is stored privately; send the returned URL as `image` within 24 hours. | Send the key |
+| **Prices** | `POST /api/pricing` with `packagesId` shows what `POST /api/request` charges for the same body, so some quotes you saw before are different now. A trip that cannot be priced gets the same error from both. | Send the same body to both calls and book within 15 minutes of showing a price |
+| **Pagination** | `/v2` lists use `limit` (1 to 50) and an opaque `cursor`, and answer `page.nextCursor`. `/api/*` lists keep `page` and `limit`, clamped to 100. | Follow `page.nextCursor` on `/v2` lists |
+| **OAuth** | Discovery is at `/oauth/.well-known/openid-configuration`, and has no `id_token_signing_alg_values_supported` (no `id_token` is issued; read the user from `userinfo_endpoint`). PKCE verifiers are 43 to 128 characters. A refresh token used again more than 5 seconds after it was rotated revokes the whole chain. | Read endpoints from the discovery document; sign in again if a chain is revoked |
+
+## 9. Deprecated fields and timelines
+
+| Field or behaviour | Status | Use instead | Removal |
+| ------------------ | ------ | ----------- | ------- |
+| Package `size` | Removed. A non-null `size` is `400 PACKAGE_SIZE_REMOVED`. | `weight { value, unit }` | Done |
+| Error body `url`, `environment`, `ip`, `health` | No longer sent. | `correlationId`, `details.code` | Done |
+| Top-level `quota` on a `429` | Never sent that way. | `details.quota` | Done |
+| `delivery.collected` `deliveryCode` | Always `null`; the key stays so parsers keep working. | None. The recipient gets the code from Waysdrop | Key kept, no date |
+| `delivery.awaiting.collection` `proofCode` | `null` for a courier pickup. Not sent at all for deliveries created through V2. | `collectionConfirmation`; the `delivery.stop.arrived` v2 event | No date |
+| Legacy webhook body and `x-waysdrop-signature` | Still sent to endpoints with `format: "legacy"`. New events (stops, `delivery.failed`, `order.ready`, the storefront types) are v2 only. | A v2 endpoint ([section 5](#5-webhooks-v2)) | **No removal date is published** |
+| `lng` in v2 webhook addresses | Never sent; the server sends `lon`. | `lon` | Done |
+| `POST /api/request` `paymentMethodType` `CARD` and `BANK_ACCOUNT` | Pass validation, but are not supported flows. | `WALLET` or `CHECKOUT` | No date |
+| OAuth `id_token_signing_alg_values_supported` | Removed from discovery. | `userinfo_endpoint` | Done |
+
+**Timelines.** V2 has no v1 shim: the changes marked **Breaking** are already in force on live. The only item with an open timeline is the legacy webhook format, which keeps working per endpoint until you switch it, and has no end date yet. When one is set it will be added here and to the API changelog before anything is turned off. Treat any field not in the current [API reference](/api-reference/api) as unsupported.
+
+## 10. Upgrade the SDK
+
+SDK **2.2.0** matches API 3.1.0. The changes since 1.x are:
+
+- **Package `size` is gone** and `weight { value, unit }` is required on create (2.0.0).
+- **Multi-stop** methods, the `RecipientPhoneRequired` error, typed errors with the API's `code`, `field` and `reason`, and minor-unit money helpers (2.1.0).
+- **Storefront API** as `client.storefront`, with the shopper token passed per call (2.2.0).
+- **Types match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is `INTER_CITY | INTER_STATE | INTER_REGION | INTER_COUNTRY | INTER_CONTINENT`; `DeliveryStatus` has the 13 values; the list answer holds the summary items (`engine`, `stopCount`) rather than full details. Re-compile and fix what the compiler finds.
+- **Webhook helpers are legacy only.** `verifySignature` and `parseWebhook` check `x-waysdrop-signature` against your API key. No SDK verifies the v2 `Waysdrop-Signature` header yet: use the code in [Webhooks](/get-started/webhooks#verify-the-signature) for v2 endpoints.
+
+<Note>
+SDK 2.2.0 is on npm, PyPI, crates.io and the Go module proxy. PHP: install from the GitHub tag until it is on Packagist. Flutter: coming to pub.dev.
+</Note>
+
+<CodeGroup>
+
+```bash Node.js
+npm install @waysdrop/sdk@^2.2.0
+```
+
+```bash Python
+pip install "waysdrop>=2.2.0"
+```
+
+```bash Go
+# The module path changed: it now ends in /v2.
+go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.2.0
+```
+
+```bash PHP
+# Not on Packagist yet: install from the v2.2.0 tag of the GitHub repository
+composer require waysdrop/sdk:^2.2
+```
+
+```bash Rust
+cargo add waysdrop@2.2
+```
+
+```bash Dart
+# Coming to pub.dev; 2.1.0 is the latest there for now
+dart pub add waysdrop:^2.2.0
+```
+
+</CodeGroup>
+
+The same two changes in each language: a weight on the package, and the key on a multi-stop booking.
+
+<CodeGroup>
+
+```typescript Node.js
+const shoes = await client.createOrUpdatePackage({
+    name: "Running shoes",
+    quantity: 1,
+    weight: { value: "1.2", unit: "kg" }, // was: size: "MEDIUM"
+});
+const booked = await client.createMultiStopDelivery(body, { idempotencyKey: order.waysdropKey });
+```
+
+```python Python
+shoes = client.create_or_update_package(
+    {"name": "Running shoes", "quantity": 1, "weight": {"value": "1.2", "unit": "kg"}}  # was: "size": "MEDIUM"
+)
+booked = client.create_multi_stop_delivery(body, idempotency_key=order.waysdrop_key)
+```
+
+```go Go
+// import "github.com/WaysdropHQ/waysdrop-go-sdk/v2"  (was github.com/waysdrop/waysdrop-go)
+shoes, err := client.CreateOrUpdatePackage(map[string]any{
+    "name": "Running shoes", "quantity": 1,
+    "weight": waysdrop.PackageWeightInput{Value: "1.2", Unit: waysdrop.PackageWeightKg}, // was: "size": "MEDIUM"
+}, "")
+booked, err := client.CreateMultiStopDelivery(body, waysdrop.CreateMultiStopDeliveryOptions{IdempotencyKey: key})
+```
+
+```php PHP
+$shoes = $client->createOrUpdatePackage([
+    'name' => 'Running shoes', 'quantity' => 1,
+    'weight' => ['value' => '1.2', 'unit' => 'kg'], // was: 'size' => 'MEDIUM'
+]);
+$booked = $client->createMultiStopDelivery($body, $idempotencyKey);
+```
+
+```rust Rust
+let shoes = client
+    .create_or_update_package(
+        json!({"name": "Running shoes", "quantity": 1, "weight": {"value": "1.2", "unit": "kg"}}), // was: "size": "MEDIUM"
+        None,
+    )
+    .await?;
+let booked = client.create_multi_stop_delivery(&body, &idempotency_key, None).await?;
+```
+
+```dart Dart
+final shoes = await client.createOrUpdatePackage({
+  'name': 'Running shoes',
+  'quantity': 1,
+  'weight': const PackageWeightInput(value: '1.2', unit: PackageWeightUnit.kg).toJson(), // was: 'size': 'MEDIUM'
+});
+final booked = await client.createMultiStopDelivery(body, idempotencyKey: key);
+```
+
+</CodeGroup>
+
+Language notes:
+
+- **Go:** the module is `github.com/WaysdropHQ/waysdrop-go-sdk/v2`, not `github.com/waysdrop/waysdrop-go`. Change every import, and `.../v2/oauth` too.
+- **Rust:** `WaysdropError` has a new `InvalidInput(String)` variant, so an exhaustive `match` must handle it. `DeliveryDetail` has a required `engine` field.
+- **Python:** `typing_extensions>=4.7.0` is installed on Python below 3.11. The async client has the multi-stop calls and `storefront`; the other calls are on the sync client.
+- **Node.js, Python, Go, PHP, Rust, Dart:** every multi-stop booking and storefront write needs its idempotency key, and the SDK checks it **before** any request is sent.
+
+More: [Official SDKs](/get-started/sdks), and the [multi-stop](/get-started/multi-stop-deliveries) and [Storefront](/get-started/storefront) guides.
+
+## Checklist
+
+**Before you deploy**
+
+- [ ] Packages: send `weight { value, unit }` on create, and stop sending and reading `size` ([1](#1-weight-replaces-package-size))
+- [ ] Re-test pricing: quote with the same body you book with ([8](#8-reads-and-behaviours-to-recheck))
+- [ ] Every `POST /api/deliveries` and storefront write sends an `Idempotency-Key` stored with your order ([4](#4-the-idempotency-key))
+- [ ] Error handling reads `details.code`, not `message`, and no longer reads `url`, `environment` or `ip` ([6](#6-errors))
+- [ ] Parse `amountMinor` as an integer, never as a float ([7](#7-money-and-currencies))
+- [ ] Accept `null` for `courier.currentLocation`, `courier.eta`, `proofCode` and `deliveryCode` ([8](#8-reads-and-behaviours-to-recheck))
+- [ ] Accept every `DeliveryStatus` value, and ignore event types and fields you do not know
+- [ ] Stored photo addresses are not cached past 15 minutes ([8](#8-reads-and-behaviours-to-recheck))
+- [ ] Wallet payments: `wallet:spend` is on for each key that pays with `WALLET` ([7](#7-money-and-currencies))
+- [ ] Pickup contact has a working phone or email ([8](#8-reads-and-behaviours-to-recheck))
+
+**When you are ready for the new features**
+
+- [ ] Webhooks: a v2 endpoint verifies `Waysdrop-Signature` on the raw body and dedupes on `id`; legacy endpoints are switched with `format: "v2"` ([5](#5-webhooks-v2))
+- [ ] Multi-stop deliveries for any batch of drop-offs ([2](#2-multi-stop-deliveries))
+- [ ] Storefront API, if your store sells on its own site ([3](#3-the-storefront-api))
+- [ ] SDK upgraded to 2.x, imports updated for Go, project re-compiled ([10](#10-upgrade-the-sdk))
+
+**Test on staging first.** Use `wsp_staging_…` keys against `https://staging-api.waysdrop.com`, the test environment with test payment providers. Webhook events carry `livemode: false` there.
