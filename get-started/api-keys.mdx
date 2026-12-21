@@ -35,6 +35,16 @@ If the header is missing or malformed, the request returns `401 Unauthorized`.
 
 Each key has a **`serverOnly`** setting (default `true`). When enabled, browser requests are blocked — use server-to-server calls only. Disable `serverOnly` on a key if you need to call the API from a frontend (e.g. checkout or pricing from your web app).
 
+## Wallet payments (`wallet:spend`)
+
+A secret key can pay for deliveries from your merchant wallet only when its **`wallet:spend`** scope is on. It is **off** on a new key, and a public key never has it. Without it, a request that pays with `WALLET` is refused with `403 API_KEY_SCOPE_REQUIRED` (`details.scope: "wallet:spend"`) before anything is charged; `CHECKOUT` always works.
+
+To switch it, sign in to the [API dashboard](https://api-dashboard.waysdrop.com) as the account owner, open **API keys**, choose the key, then **Security → Wallet payments**.
+
+- **On** asks you to confirm it is you: your password, or a 6-digit code sent to your verified phone (or email).
+- **Off** needs no confirmation and applies from the next request.
+- Each change is listed on the key and emailed to the account owner. Waysdrop support can also change it if you ask; you get the same email.
+
 ## Funding your wallet
 
 On **staging**, you can fund your wallet in the dev mobile app using this test card:
@@ -49,7 +59,7 @@ On **live**, fund your wallet using a real card or a dedicated virtual account f
 
 ## Error responses
 
-All errors use the standard envelope described in [Errors](errors.mdx).
+All errors use the standard envelope described in [Errors](/get-started/errors).
 
 ### Missing API key
 
@@ -59,9 +69,7 @@ All errors use the standard envelope described in [Errors](errors.mdx).
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "API key is required",
-    "environment": "live"
+    "message": "API key is required"
 }
 ```
 
@@ -73,9 +81,7 @@ All errors use the standard envelope described in [Errors](errors.mdx).
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "Invalid API key format",
-    "environment": "live"
+    "message": "Invalid API key format"
 }
 ```
 
@@ -87,9 +93,7 @@ All errors use the standard envelope described in [Errors](errors.mdx).
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "API quota exceeded",
-    "environment": "live"
+    "message": "API quota exceeded"
 }
 ```
 

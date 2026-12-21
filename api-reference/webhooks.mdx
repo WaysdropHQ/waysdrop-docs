@@ -36,14 +36,15 @@ The response is the endpoint plus its signing secret. **This is the only time th
 
 ### Endpoint fields
 
-`id`, `url`, `description`, `enabledEvents`, `apiVersion`, `status` (`enabled` or `disabled`), `disabledReason` (`manual`, `gone` or `failing`, else `null`), `disabledAt`, `livemode`, `apiKeyId`, `secret` (`prefix`, `createdAt`, `previousExpiresAt`), `failingSince`, `lastSuccessAt`, `createdAt`, `updatedAt`.
+`id`, `url`, `description`, `enabledEvents`, `apiVersion`, `format` (`v2` or `legacy`), `status` (`enabled` or `disabled`), `disabledReason` (`manual`, `gone` or `failing`, else `null`), `disabledAt`, `livemode`, `apiKeyId`, `secret` (`prefix`, `createdAt`, `previousExpiresAt`), `failingSince`, `lastSuccessAt`, `createdAt`, `updatedAt`.
 
 ## Update an endpoint
 
-**`PATCH /v2/webhooks/endpoints/{id}`** — rate limit 30 per minute. Send any of `url`, `description`, `enabledEvents`, `apiVersion`, `status`. Omitted fields are unchanged.
+**`PATCH /v2/webhooks/endpoints/{id}`** — rate limit 30 per minute. Send any of `url`, `description`, `enabledEvents`, `apiVersion`, `status`, `format`. Omitted fields are unchanged.
 
 - `status: "disabled"` stops new deliveries and cancels pending ones.
 - `status: "enabled"` re-enables an endpoint, including one disabled for failing.
+- `format: "v2"` switches an endpoint that still sends the old `{ "event", "data" }` body (`format: "legacy"`) to the v2 envelope. It is one way. Send `enabledEvents` in the same request: a legacy endpoint always receives every legacy event, and `enabledEvents` without `format: "v2"` is `409 WEBHOOK_LEGACY_EVENTS_FIXED`. If the endpoint has no signing secret yet, the answer carries one in `secret`, shown once. `format: "legacy"` on an endpoint that is not legacy is `409 WEBHOOK_FORMAT_LEGACY_ONLY`. See [Migrate from V1 to V2](/get-started/migrate-to-v2#5-webhooks-v2).
 
 ## Rotate the secret
 
@@ -98,6 +99,8 @@ Each call queues up to 500 events and returns `queued` and `nextFrom`. When `nex
 | 404    | `WEBHOOK_DELIVERY_NOT_FOUND`   | No such delivery                                             |
 | 409    | `WEBHOOK_ENDPOINT_LIMIT`       | You already have 16 endpoints                                |
 | 409    | `WEBHOOK_ENDPOINT_DISABLED`    | Enable the endpoint first                                    |
+| 409    | `WEBHOOK_FORMAT_LEGACY_ONLY`   | `format: "legacy"` sent for an endpoint that is not legacy   |
+| 409    | `WEBHOOK_LEGACY_EVENTS_FIXED`  | `enabledEvents` sent for a legacy endpoint without `format: "v2"` |
 | 409    | `WEBHOOK_DELIVERY_IN_FLIGHT`   | The delivery is being sent right now                         |
 | 422    | `WEBHOOK_URL_INVALID`          | The URL breaks the endpoint URL rules (`details.reason`)     |
 | 422    | `WEBHOOK_EVENT_TYPE_UNKNOWN`   | An event type is not in the catalogue                        |

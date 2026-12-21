@@ -9,24 +9,25 @@ All errors use this structure:
 ```json
 {
     "statusCode": 500,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "POST",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/request",
-    "url": "https://api.waysdrop.com/api/request",
-    "message": "Internal server error",
-    "environment": "staging"
+    "message": "Internal server error"
 }
 ```
 
 **Field meanings**
 
 - `statusCode`: HTTP status code
+- `correlationId`: quote it to support. It is also returned in the `X-Correlation-Id` response header
 - `method`: HTTP method
 - `timestamp`: ISO timestamp when the error was generated
 - `path`: request path without query string
-- `url`: full request URL (includes query string)
 - `message`: human-readable error message
-- `environment`: server environment label
+- `details`: extra data, when there is some. `details.code` is the stable machine-readable code where one exists, for example `PACKAGE_SIZE_REMOVED`. Switch on it, never on `message`
+
+Older responses also carried `url`, `environment`, `ip` and `health`. They are no longer sent: do not read them.
 
 ## Error format
 
@@ -59,7 +60,7 @@ Routes under `/api/` keep the envelope above; `details.code` carries the code wh
 
 ## Idempotency
 
-Writes that create records or move money under `/v2/`, and `POST /api/deliveries`, take an `Idempotency-Key` header: 1 to 255 characters of letters, digits and `_ . : -` (a UUID works). Where an endpoint requires it, a missing key is `400 IDEMPOTENCY_KEY_REQUIRED`.
+Writes that create records or move money under `/v2/`, `POST /api/deliveries` and the writes of the [Storefront API](/get-started/storefront) take an `Idempotency-Key` header: 1 to 255 characters of letters, digits and `_ . : -` (a UUID works). Where an endpoint requires it, a missing key is `400 IDEMPOTENCY_KEY_REQUIRED`.
 
 - A key is scoped to your account and API key, and a completed response is replayed for 24 hours. A replay carries `Idempotent-Replayed: true`.
 - Reusing a key with a different request is `409 IDEMPOTENCY_KEY_REUSED`.
@@ -96,9 +97,7 @@ List routes under `/v2/` use keyset pagination: pass `limit` and the opaque `cur
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "API key is required",
-    "environment": "live"
+    "message": "API key is required"
 }
 ```
 
@@ -115,9 +114,7 @@ API keys must match: `wsp_(live|staging)_[a-f0-9]{64}`
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "Invalid API key format",
-    "environment": "live"
+    "message": "Invalid API key format"
 }
 ```
 
@@ -132,9 +129,7 @@ API keys must match: `wsp_(live|staging)_[a-f0-9]{64}`
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/countries",
-    "url": "https://api.waysdrop.com/api/countries",
-    "message": "Invalid API key",
-    "environment": "live"
+    "message": "Invalid API key"
 }
 ```
 
@@ -151,10 +146,8 @@ API keys must match: `wsp_(live|staging)_[a-f0-9]{64}`
     "method": "GET",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/some/path",
-    "url": "https://api.example.com/some/path?x=1",
     "message": "API quota exceeded",
     "details": {
-        "message": "API quota exceeded",
         "error": "Too Many Requests",
         "quota": {
             "limit": 123,
@@ -162,8 +155,7 @@ API keys must match: `wsp_(live|staging)_[a-f0-9]{64}`
             "resetAt": "2026-01-24T12:34:56.789Z",
             "resetIn": 42
         }
-    },
-    "environment": "staging"
+    }
 }
 ```
 
@@ -182,9 +174,7 @@ Returned when wallet debit fails (e.g., creating a delivery request).
     "method": "POST",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/request",
-    "url": "https://api.waysdrop.com/api/request",
-    "message": "Insufficient balance",
-    "environment": "live"
+    "message": "Insufficient balance"
 }
 ```
 
@@ -220,9 +210,7 @@ Returned when wallet debit fails for api usage
     "method": "POST",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/request",
-    "url": "https://api.waysdrop.com/api/request",
-    "message": "Insufficient wallet balance for API usage",
-    "environment": "live"
+    "message": "Insufficient wallet balance for API usage"
 }
 ```
 
@@ -236,9 +224,7 @@ Request validation errors are returned as `400 Bad Request` and the message cont
     "method": "POST",
     "timestamp": "2026-01-24T12:34:56.789Z",
     "path": "/api/request",
-    "url": "https://api.waysdrop.com/api/request",
-    "message": "destinationContactEmail: must be an email; packagesId: each value in packagesId must be a UUID",
-    "environment": "live"
+    "message": "destinationContactEmail: must be an email; packagesId: each value in packagesId must be a UUID"
 }
 ```
 

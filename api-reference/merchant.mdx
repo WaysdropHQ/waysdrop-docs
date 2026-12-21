@@ -30,10 +30,8 @@ The authenticated user must be **active** (not banned). API-key auth resolves th
   "method": "POST",
   "timestamp": "2026-05-15T12:00:00.000Z",
   "path": "/merchant/courier",
-  "url": "https://api.example.com/merchant/courier",
   "message": "Active store profile required",
-  "details": { "error": "Forbidden", "statusCode": 403 },
-  "environment": "production"
+  "details": { "error": "Forbidden" }
 }
 ```
 
@@ -65,10 +63,8 @@ Nest exceptions use this shape (via `SentryExceptionFilter`):
   "method": "GET",
   "timestamp": "2026-05-15T12:00:00.000Z",
   "path": "/merchant/couriers/search",
-  "url": "https://api.example.com/merchant/couriers/search?limit=foo",
   "message": "Validation failed message(s); joined with '; '",
-  "details": { "error": "Bad Request", "statusCode": 400 },
-  "environment": "production"
+  "details": { "error": "Bad Request" }
 }
 ```
 
@@ -143,10 +139,8 @@ If the courier was previously removed (soft-deleted link), the same row is resto
   "method": "POST",
   "timestamp": "2026-05-15T12:00:00.000Z",
   "path": "/merchant/courier",
-  "url": "https://api.example.com/merchant/courier",
   "message": "Courier is already on your list",
-  "details": { "error": "Conflict", "statusCode": 409 },
-  "environment": "production"
+  "details": { "error": "Conflict" }
 }
 ```
 

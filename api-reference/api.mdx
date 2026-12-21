@@ -63,14 +63,13 @@ Keys with **`serverOnly: true`** (default) reject browser-originated requests. S
 
 ```json
 {
-    "statusCode": 400,
+    "statusCode": 422,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "POST",
     "timestamp": "2026-05-15T12:00:00.000Z",
     "path": "/api/request",
-    "url": "https://api.example.com/api/request",
     "message": "Insufficient balance",
-    "details": { "error": "Unprocessable Entity", "statusCode": 422 },
-    "environment": "production"
+    "details": { "error": "Unprocessable Entity" }
 }
 ```
 
@@ -700,7 +699,7 @@ Optional query: `?currency=NGN` — display-only override for `*Display` fields 
 
 When `deliveryFeePayer` is `RECIPIENT` or `SPLIT`, the customer may receive their own checkout link (`deliveryFee.recipient.checkoutUrl`). Courier matching starts only when `matchingEligible: true`.
 
-Full flag matrix: [PARTNER_API_INTEGRATION.md](./partner/PARTNER_API_INTEGRATION.md#payment-flags-reference).
+Payment flags by goal: [Payment rails](/get-started/integration-guide#payment-rails) in the integration guide.
 
 <a id="pickup-confirmation"></a>
 
@@ -881,7 +880,7 @@ Nested `p2pDelivery`:
 }
 ```
 
-Refunds successful wallet payments back to the merchant wallet when applicable (native amount using **source payment FX** — see [multi-currency-money-ledger-guide.md](./multi-currency-money-ledger-guide.md)). A webhook event `p2p.delivery.cancelled` may be emitted if configured on the API key.
+Refunds successful wallet payments back to the merchant wallet when applicable (native amount using **source payment FX** — see [Money & currencies](/get-started/money-and-currencies#two-layers)). A webhook event `p2p.delivery.cancelled` may be emitted if configured on the API key.
 
 ### Cancellation rules
 
@@ -1147,7 +1146,7 @@ Send **either** a `quoteId` (you pay exactly the quoted price; the stops and opt
 
 | Header            | Required | Description                                                                                       |
 | ----------------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET`                  |
+| `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET` ([turn it on](/get-started/api-keys#wallet-payments-walletspend)) |
 | `Idempotency-Key` | Yes      | 1 to 255 characters; use a new UUID per booking and reuse it on every retry (see [Errors](/get-started/errors#idempotency)) |
 
 A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money; an unpaid `CHECKOUT` still carries its `checkoutUrl`.
