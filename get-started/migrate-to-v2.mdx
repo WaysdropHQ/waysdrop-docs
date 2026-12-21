@@ -21,7 +21,7 @@ Most routes keep their path and name. A few things change shape, and a few old r
 | [10](#10-upgrade-the-sdk) | SDK 2.x | **Yes**, for 1.x code | Upgrade, then re-compile |
 
 <Note>
-Everything in sections 1 to 9 is on the live API. SDK 2.2.0 is a separate release: see [section 10](#10-upgrade-the-sdk) for where it can be installed from.
+Everything in sections 1 to 9 is on the live API. The SDKs are a separate release: see [section 10](#10-upgrade-the-sdk).
 </Note>
 
 ## 1. Weight replaces package size
@@ -400,9 +400,9 @@ SDK **2.2.0** matches API 3.1.0. The changes since 1.x are:
 - **Types match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is `INTER_CITY | INTER_STATE | INTER_REGION | INTER_COUNTRY | INTER_CONTINENT`; `DeliveryStatus` has the 13 values; the list answer holds the summary items (`engine`, `stopCount`) rather than full details. Re-compile and fix what the compiler finds.
 - **Webhook helpers are legacy only.** `verifySignature` and `parseWebhook` check `x-waysdrop-signature` against your API key. No SDK verifies the v2 `Waysdrop-Signature` header yet: use the code in [Webhooks](/get-started/webhooks#verify-the-signature) for v2 endpoints.
 
-<Warning>
-Check what your package manager can install before you depend on 2.2.0. On 21 December 2026 npm and PyPI still listed 1.2.0 as the latest version, crates.io and pub.dev listed 2.1.0, the Go module had 2.1.0, and the PHP package was not on Packagist. The 2.x versions are in the SDK repositories. 2.1.0 has everything except the Storefront API.
-</Warning>
+<Note>
+SDK 2.2.0 is on npm, PyPI, crates.io and the Go module proxy. PHP: install from the GitHub tag until it is on Packagist. Flutter: coming to pub.dev.
+</Note>
 
 <CodeGroup>
 
@@ -420,6 +420,7 @@ go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.2.0
 ```
 
 ```bash PHP
+# Not on Packagist yet: install from the v2.2.0 tag of the GitHub repository
 composer require waysdrop/sdk:^2.2
 ```
 
@@ -428,6 +429,7 @@ cargo add waysdrop@2.2
 ```
 
 ```bash Dart
+# Coming to pub.dev; 2.1.0 is the latest there for now
 dart pub add waysdrop:^2.2.0
 ```
 
