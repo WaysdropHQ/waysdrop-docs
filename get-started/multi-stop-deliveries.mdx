@@ -11,7 +11,7 @@ The flow has three calls:
 2. **Quote** with `POST /api/deliveries/quote`. This is free and creates nothing but the quote.
 3. **Book** with `POST /api/deliveries`, from the quote or straight from the stops.
 
-All three need a **secret key** (`wsp_live_…` or `wsp_staging_…`). Paying from your merchant wallet also needs the key's **`wallet:spend`** scope. The examples use staging: `https://staging-api.waysdrop.com`.
+All three need a **secret key** (`wsp_live_…` or `wsp_staging_…`). Paying from your merchant wallet also needs the key's **`wallet:spend`** scope, which you turn on in the API dashboard ([Wallet payments](/get-started/api-keys#wallet-payments-walletspend)). The examples use staging: `https://staging-api.waysdrop.com`.
 
 The Node examples use the official SDK, version 2.1.0 or later:
 
@@ -335,7 +335,7 @@ Errors on `/api/*` use the [error envelope](/get-started/errors); the machine co
 | `400` | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` | Booking without a key, or a malformed one | Send a UUID |
 | `400` | `PACKAGE_SIZE_REMOVED`, `PACKAGE_WEIGHT_INVALID` | Saving a package with `size`, or a bad weight | Send `weight: { value, unit }` |
 | `402` | `INSUFFICIENT_FUNDS` | The merchant wallet cannot cover it; nothing was charged | Top up, or use `CHECKOUT` |
-| `403` | `API_KEY_SCOPE_REQUIRED` | `WALLET` with a key without `wallet:spend` | Enable the scope on the key |
+| `403` | `API_KEY_SCOPE_REQUIRED` | `WALLET` with a key without `wallet:spend` | Turn on [Wallet payments](/get-started/api-keys#wallet-payments-walletspend) for the key, or use `CHECKOUT` |
 | `404` | `QUOTE_NOT_FOUND` | Unknown quote, or one made with another key | Quote again with this key |
 | `409` | `QUOTE_CONSUMED` | The quote already made a delivery | Read that delivery, or quote again |
 | `409` | `QUOTE_STALE` | A package or the slot changed after the quote | Quote again |
