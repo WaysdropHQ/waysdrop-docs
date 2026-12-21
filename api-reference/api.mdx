@@ -63,14 +63,13 @@ Keys with **`serverOnly: true`** (default) reject browser-originated requests. S
 
 ```json
 {
-    "statusCode": 400,
+    "statusCode": 422,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "POST",
     "timestamp": "2026-05-15T12:00:00.000Z",
     "path": "/api/request",
-    "url": "https://api.example.com/api/request",
     "message": "Insufficient balance",
-    "details": { "error": "Unprocessable Entity", "statusCode": 422 },
-    "environment": "production"
+    "details": { "error": "Unprocessable Entity" }
 }
 ```
 
