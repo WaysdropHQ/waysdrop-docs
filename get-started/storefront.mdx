@@ -252,6 +252,7 @@ try {
 - `returnUrl` and `cancelUrl` must be `https` and on one of the allowed origins of your public key (`*` does not count). Otherwise you get `422 RETURN_URL_NOT_ALLOWED`.
 - `payOnDelivery: true` works only when every shipment in the quote has `payOnDelivery.available: true`.
 - `503 PAYMENT_START_FAILED` means the order is kept but its payment page did not open. Retry with the same key.
+- `409 INSUFFICIENT_STOCK` means an item sold out since the quote (`details.stores` names the lines). Quote again.
 - The answer lists one order per seller, the totals, `paymentUrl` (`null` when nothing is due now) and `payBefore`.
 
 ## Payment and the return to your site
@@ -374,6 +375,7 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | 404 | `STORE_NOT_FOUND`, `BRANCH_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND` | Not yours, or does not exist |
 | 404 / 410 | `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED` | Quote the return again |
 | 409 | `TOTAL_CHANGED` | Quote again and show the new total |
+| 409 | `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | An item sold out or stopped selling since the quote: quote again |
 | 409 | `RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper books this return in the Waysdrop app |
 | 409 | `RETURN_NOT_ELIGIBLE`, `RETURN_TERMS_CHANGED` | Read the return status, or quote again |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different request |
@@ -381,10 +383,9 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | 409 | `IDEMPOTENCY_RESPONSE_UNAVAILABLE` | It succeeded: read the result instead |
 | 422 | `ITEM_REQUIRED`, `DELIVERY_OPTIONS_INVALID`, `ADDRESS_REQUIRED`, `PICKUP_BRANCH_MISMATCH` | Fix the bag or the delivery |
 | 422 | `ADDRESS_PIN_MISMATCH` | The pin is far from the address text: confirm it |
-| 422 | `INSUFFICIENT_STOCK` | An item sold out since the quote |
 | 422 | `CURRENCY_UNAVAILABLE` | No rate for that currency right now |
 | 422 | `RETURN_URL_NOT_ALLOWED` | Use https on an allowed origin of your public key |
-| 422 | `POD_UNAVAILABLE`, `PAYMENT_UNAVAILABLE` | Pay on delivery or this payment cannot be used |
+| 422 | `POD_UNAVAILABLE`, `PAYMENT_UNAVAILABLE` | Pay on delivery or this payment cannot be used (`POD_UNAVAILABLE` is 409 when it was switched off since the quote) |
 | 429 | `LOGIN_RATE_LIMITED`, `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | Slow down: see the limits below |
 | 503 | `PAYMENT_START_FAILED` | The order is kept: retry with the same `Idempotency-Key` |
 
@@ -402,5 +403,7 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | Read an order | 240 a minute |
 | Return status | 120 a minute |
 | Return quote and booking | 30 a minute |
+
+**Billing.** Placing an order and booking a return are metered as API usage (each successful call). Every other Storefront call is not billed, but all of them count toward your key's quota.
 
 Route limits count requests from one IP address; the per-key and sign-in limits count across all your servers. A `429` carries `Retry-After`. Other sizes: up to 500 stock rows per push, 100 products per sync, 20 items and 5 codes per bag, 50 ids per product filter. `Idempotency-Key` is 1 to 255 characters of letters, digits and `_ . : -`, and a completed answer is replayed for 24 hours (with `Idempotent-Replayed: true`).
