@@ -1147,7 +1147,7 @@ Send **either** a `quoteId` (you pay exactly the quoted price; the stops and opt
 
 | Header            | Required | Description                                                                                       |
 | ----------------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET`                  |
+| `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET` ([turn it on](/get-started/api-keys#wallet-payments-walletspend)) |
 | `Idempotency-Key` | Yes      | 1 to 255 characters; use a new UUID per booking and reuse it on every retry (see [Errors](/get-started/errors#idempotency)) |
 
 A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money; an unpaid `CHECKOUT` still carries its `checkoutUrl`.
