@@ -304,6 +304,12 @@ One delivery is carried by one courier. A drop-off may name its own `fleetTypeId
 - A pay-on-delivery drop-off always needs a phone and always uses its code.
 - It cannot be set up (`422 POD_UNAVAILABLE`, `details.reason`) under the minimum, over your API limits, or when the chosen courier cannot take it.
 
+## Border and customs charges
+
+In the Waysdrop app, a sender can add a **border allowance** to a delivery that goes to another state or country: money held apart from the delivery fee, from which the courier is paid back for official border and customs receipts that Waysdrop staff check. What is not used goes back to the sender's wallet.
+
+It is **not available through the Partner API** yet. Deliveries booked with an API key never carry one, and nothing in a quote, a booking or a webhook changes. If your deliveries cross borders and you need this, contact Waysdrop support.
+
 ## Track the delivery
 
 `GET /api/deliveries/:deliveryId` returns the delivery with `engine: "V2"`, its `stops` in the courier's visiting order, `planVersion` and `outcome`:
