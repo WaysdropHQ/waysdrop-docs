@@ -67,7 +67,7 @@ Writes that create records or move money under `/v2/`, `POST /api/deliveries` an
 - Retrying while the first request is still running is `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After: 2`. Retry after that delay with the same key.
 - `400 IDEMPOTENCY_KEY_INVALID` means the key is malformed; `409 IDEMPOTENCY_RESPONSE_UNAVAILABLE` means the stored result is no longer available.
 
-On `POST /api/request`, use `externalReference` instead: repeating it returns the stored delivery.
+`POST /api/request` takes the header too, but it is optional and works differently: a repeat returns the first delivery with no time limit, the body is not compared, and there is no `Idempotent-Replayed` header. See [Safe retries](/api-reference/api#create-idempotency).
 
 ## Pagination
 

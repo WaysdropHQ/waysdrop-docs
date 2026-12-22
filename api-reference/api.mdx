@@ -650,6 +650,34 @@ Creates a **P2P** delivery and collects any upfront creator share via **merchant
 
 Optional query: `?currency=NGN` — display-only override for `*Display` fields on the response (does not change checkout processor or charge currency).
 
+<a id="create-idempotency"></a>
+
+### Safe retries: `Idempotency-Key`
+
+Optional header. Without it, **every call creates a delivery**, so a retry after a timeout can book and charge twice. With it, a repeat pays once.
+
+```bash
+curl -X POST https://api.waysdrop.com/api/request \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: 6f2b8c1e-4a7d-4d1b-9f3e-2c5a7b9d0e11" \
+  -H "Content-Type: application/json" \
+  -d '{ "…": "…" }'
+```
+
+Make one key per delivery (a UUID works: 1 to 255 characters of letters, digits and `_ . : -`), save it with your order **before** the first call, and send the same key on every retry.
+
+What a repeat of the same key returns:
+
+- **Same delivery:** `201` again, with the first delivery in its current state. Nothing new is created and nothing is charged again. There is no 24-hour limit.
+- **Unpaid `CHECKOUT`:** the same checkout link. If that link can no longer be read back, `409 CHECKOUT_LINK_UNAVAILABLE`.
+- **Another API key:** a separate key space, so the same text there is a new delivery.
+
+<Warning>
+The body is **not** compared on this route. A key you already used returns the first delivery even when the rest of the request is different, so never reuse a key for another delivery. `POST /api/deliveries` refuses that with `409 IDEMPOTENCY_KEY_REUSED`; this route does not, and it sends no `Idempotent-Replayed` header.
+</Warning>
+
+`externalReference` works the same way and is looked up first: repeating one returns the stored delivery.
+
 ### Request body
 
 | Field                        | Type        | Required       | Description                                                                        |
@@ -853,6 +881,7 @@ Nested `p2pDelivery`:
 | `404`  | No merchant specific couriers found…      |
 | `404`  | Courier profile not found                 |
 | `400`  | Selected courier profile is suspended     |
+| `409`  | `CHECKOUT_LINK_UNAVAILABLE`: a repeated key whose unpaid checkout link can no longer be read back |
 
 ---
 
