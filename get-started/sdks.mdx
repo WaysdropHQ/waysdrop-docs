@@ -3,7 +3,7 @@ title: Official SDKs
 description: Waysdrop Partner API client libraries
 ---
 
-Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop). Version 2.2.0 matches API 3.1.0 (multi-stop deliveries and the Storefront API). Coming from 1.x? See [Migrate from V1 to V2](/get-started/migrate-to-v2#10-upgrade-the-sdk).
+Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop). Multi-stop deliveries and the Storefront API need version 2.2.0 or later. [Which version is published for each language](/storefront/going-live#sdk-versions). Coming from 1.x? See [Migrate from V1 to V2](/get-started/migrate-to-v2#10-upgrade-the-sdk).
 
 | Language             | Package                           | Install                                  |
 | -------------------- | --------------------------------- | ---------------------------------------- |
@@ -17,11 +17,14 @@ Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook
 ## Quickstart (Node.js)
 
 ```typescript
+import nodeFetch from "node-fetch"; // npm install node-fetch
 import { WaysdropClient } from "@waysdrop/sdk";
 
 const client = new WaysdropClient({
     apiKey: process.env.WAYSDROP_API_KEY!,
     displayCurrency: "NGN",
+    // needed for now: Node's built-in fetch is refused with a secret key
+    fetch: nodeFetch as unknown as typeof fetch,
 });
 
 const account = await client.getAccount();
@@ -41,7 +44,7 @@ Configure allowed origins in the [API dashboard](https://api-dashboard.waysdrop.
 
 ## Webhooks
 
-Every SDK includes `verifySignature` and `parseWebhook` for the **legacy** `{ event, data }` body (`x-waysdrop-signature`, signed with your API key). They do not verify the v2 `Waysdrop-Signature` header: for v2 endpoints verify it as described in [Webhooks](/get-started/webhooks#verify-the-signature). Always verify against the **raw request body** — re-serializing JSON breaks signature validation.
+Every SDK includes `verifySignature` and `parseWebhook` for the **legacy** `{ event, data }` body (`x-waysdrop-signature`, signed with your API key). For v2 endpoints (the `Waysdrop-Signature` header), version 2.3.0 and later have `constructWebhookEventV2`: see [Check the signature](/storefront/events#2-check-the-signature) for all six languages. On an older version, verify it as described in [Webhooks](/get-started/webhooks#verify-the-signature). Always verify against the **raw request body** — re-serializing JSON breaks signature validation.
 
 ```typescript
 import { verifySignature, parseWebhook } from "@waysdrop/sdk/webhooks";
