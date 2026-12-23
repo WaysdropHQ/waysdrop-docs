@@ -133,6 +133,7 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 | `inventory.updated`           | `inventory`        | What a branch can sell of one item changed                 |
 | `offer.updated`               | `offer`            | An offer started, changed or ended                         |
 | `store.updated`               | `store`            | The store or a branch changed, or lists must be read again |
+| `price_offer.updated`         | `price_offer`      | A price offer at your store was made, answered or used, or it ended |
 
 The store events are hints to read your catalogue again: see [the reload contract](/get-started/storefront#the-reload-contract). An `inventory` object id is `<branchId>:<item id>`, not a UUID.
 
