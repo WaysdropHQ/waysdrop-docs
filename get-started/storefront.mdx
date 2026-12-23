@@ -46,6 +46,11 @@ const sf = client.storefront;
 | `POST /api/stores/{storeId}/shoppers/login-code` | Send a shopper a sign-in code |
 | `POST /api/stores/{storeId}/shoppers/verify` | Check the code and get a shopper token |
 | `GET /api/stores/{storeId}/shoppers/me` | The shopper and their orders at this store |
+| `GET /api/stores/{storeId}/price-offers/bounds` | The prices a shopper may offer for an item |
+| `POST /api/stores/{storeId}/price-offers` | Offer your store a price |
+| `GET /api/stores/{storeId}/price-offers` | The shopper's price offers at this store |
+| `GET /api/stores/{storeId}/price-offers/{offerId}` | One price offer |
+| `POST /api/stores/{storeId}/price-offers/{offerId}/accept`, `/counter`, `/decline`, `/withdraw` | The shopper's answer |
 | `POST /api/stores/{storeId}/orders` | Place the order and open its payment page |
 | `GET /api/stores/{storeId}/orders/{orderId}` | One order |
 | `GET /api/stores/{storeId}/orders/{orderId}/return` | What can go back, and the return under way |
@@ -68,6 +73,7 @@ curl "https://staging-api.waysdrop.com/api/stores/$STORE_ID/products?limit=20&ta
 - **Variants.** A product without variants has one entry in `variants` with `id: null`: buy it by its product id.
 - **Stock on products.** `available` is `null` when the store does not count the item (`stockState: UNLIMITED`). `LOW_STOCK` follows the store's own setting.
 - **`needsChoices: true`** means the buyer must pick an add-on this API does not list. Send those shoppers to the Waysdrop app, or leave the product out.
+- **`takesPriceOffers: true`** means a signed-in shopper can offer you a lower price now. See [Price offers](#price-offers).
 - **`updatedSince`** finds products that were edited. Stock and offers change without an edit: use the stock route and webhooks for those.
 
 ### Offers
@@ -196,6 +202,43 @@ const session = await sf.shoppers.verify(storeId, {
 
 After 10 wrong codes in 15 minutes (or 40 in a day) for one contact, codes for it are refused with `LOGIN_CODE_INVALID` until that time has passed. Send `shopperIp` so one shopper cannot use up your account's allowance.
 
+## Price offers
+
+A shopper can offer you a lower price for a product, and buy at the price you agree. ("Offers" elsewhere on this page are promotions.) You turn price offers on, and answer them, in the Waysdrop app or store website, never through this API. The rules and time limits are the same as in the Waysdrop app, and offers a shopper made there for your store are listed here too.
+
+Every route needs the shopper token. Reading works with any sign-in. Offering and answering need a phone sign-in (`403 PHONE_REQUIRED`) and an `Idempotency-Key`.
+
+```typescript
+const bounds = await sf.priceOffers.bounds(storeId, { variantId, quantity: 2 }, { shopperToken });
+// let the shopper pick a price from bounds.minUnitPrice to bounds.maxUnitPrice, then:
+const offer = await sf.priceOffers.make(
+    storeId,
+    { variantId, quantity: 2, unitPriceMinor: "900000" },
+    { shopperToken, idempotencyKey: randomUUID() },
+);
+
+// later, when price_offer.updated arrives or the shopper comes back:
+const latest = await sf.priceOffers.get(storeId, offer.id, { shopperToken });
+if (latest.canOrder) {
+    const items = [{ variantId, quantity: latest.quantity, priceOfferId: latest.id }];
+    const quote = await sf.orders.quote(storeId, { items, delivery }, { shopperToken });
+}
+```
+
+- **`unitPriceMinor` is the price for one.** The minimum in `bounds` is Waysdrop's rule for every store, never your lowest price.
+- **`actions`** says what the shopper can do now: `ACCEPT`, `COUNTER` (a price within `counterRange`), `DECLINE` (optional `reason`: `PRICE_TOO_HIGH` or `OTHER`, with an optional `note`) or `WITHDRAW`.
+- **`status`** is `AWAITING_STORE`, `AWAITING_CUSTOMER`, `ACCEPTED`, `USED`, `DECLINED`, `WITHDRAWN`, `EXPIRED` (nobody answered in time), `LAPSED` (the agreed price was not used in time) or `CANCELLED` (the product can no longer be bought).
+- **`replyBy`** is when the next answer is due, and **`holdUntil`** is how long an agreed price can be bought. `windows` gives the same limits in hours.
+- **What is never shown:** what your store receives, your lowest price or whether you set one, and who answered.
+
+**Buy at the agreed price.** When `canOrder` is true, send `priceOfferId` with the item in the quote and the order, with the same variant, options and quantity.
+
+- It is sold at the agreed price or not at all. If the offer cannot be used, the quote has `orderable: false` and `PRICE_OFFER_UNAVAILABLE` on the line, and the order is `409 PRICE_OFFER_UNAVAILABLE`. The `reason` is `EXPIRED`, `QUANTITY_CHANGED`, `PRODUCT_CHANGED`, `CURRENCY` or `IN_USE`.
+- An agreed price works once. An unpaid order holds it (`orderId` names the order), and it is free again if that order is cancelled.
+- If the item now costs less than the agreed price, the shopper pays the lower price and keeps the offer.
+- Other offers and codes do not lower a line sold at an agreed price.
+- Each quote line and order item has a `priceSource`: `LIST`, `OFFER` (a promotion) or `PRICE_OFFER`, with the `priceOfferId`.
+
 ## Quote and order
 
 ### 1. Quote the bag
@@ -318,6 +361,8 @@ An unpaid order cancelled after 30 minutes sends no `order.cancelled`, because y
 | `offer.updated` | An offer started, changed or ended (`live: false`) | `id`, `storeId`, `title`, `live`, `endsAt`, `updatedAt` |
 | `store.updated` | The store or a branch changed, or lists must be read again (`reload`) | `id`, `name`, `reload`, `updatedAt` |
 
+**Price offers.** `price_offer.updated` is sent when a price offer at your store is made, countered, accepted, declined, withdrawn or used, and when it ends without a sale. Its `data.object` has `id`, `storeId`, `productId`, `variantId`, `quantity`, `status`, `turn` (`SHOPPER`, `STORE` or `null`), `listUnitPrice`, `lastUnitPrice`, `agreedUnitPrice`, `replyBy`, `holdUntil` and `updatedAt`. Every change is its own event, sent at once, so the 10-second check below does not apply. It does not say who the shopper is: keep the offer's `id` with your own session. A cancelled unpaid order that frees an agreed price sends no `price_offer.updated`.
+
 ```json
 {
     "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c1a",
@@ -369,13 +414,17 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | 400 | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` | Send a valid `Idempotency-Key` |
 | 401 | `SHOPPER_TOKEN_INVALID` | Sign the shopper in again |
 | 402 | `INSUFFICIENT_FUNDS` | Your store wallet cannot cover its share of the return |
-| 403 | `PHONE_REQUIRED` | Sign the shopper in with a phone to order or book a return |
+| 403 | `PHONE_REQUIRED` | Sign the shopper in with a phone to order, book a return or offer a price |
 | 403 | `PASSWORD_LOGIN_REQUIRED` | The shopper orders in the Waysdrop app |
 | 403 | `STORE_NOT_TRADING` | The store is suspended or switched off. Catalogue, stock and sync calls are refused too: wait until it trades again |
-| 404 | `STORE_NOT_FOUND`, `BRANCH_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND` | Not yours, or does not exist |
+| 404 | `STORE_NOT_FOUND`, `BRANCH_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND`, `PRICE_OFFER_NOT_FOUND` | Not yours, or does not exist |
 | 404 / 410 | `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED` | Quote the return again |
 | 409 | `TOTAL_CHANGED` | Quote again and show the new total |
 | 409 | `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | An item sold out or stopped selling since the quote: quote again |
+| 409 | `PRICE_OFFER_UNAVAILABLE` | The item takes no price offer now, or an agreed price cannot be used: `details.reason` says why |
+| 409 / 422 | `PRICE_OFFER_REFUSED` | The price is out of range, it is not the shopper's turn, or they have an open offer already (`details.reason`) |
+| 409 | `PRICE_OFFER_CHANGED` | The offer moved in the meantime: read it again |
+| 409 | `PRICE_OFFER_IN_USE` | Another order took the agreed price at the same moment |
 | 409 | `RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper books this return in the Waysdrop app |
 | 409 | `RETURN_NOT_ELIGIBLE`, `RETURN_TERMS_CHANGED` | Read the return status, or quote again |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different request |
@@ -386,6 +435,7 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | 422 | `CURRENCY_UNAVAILABLE` | No rate for that currency right now |
 | 422 | `RETURN_URL_NOT_ALLOWED` | Use https on an allowed origin of your public key |
 | 422 | `POD_UNAVAILABLE`, `PAYMENT_UNAVAILABLE` | Pay on delivery or this payment cannot be used (`POD_UNAVAILABLE` is 409 when it was switched off since the quote) |
+| 429 | `PRICE_OFFER_LIMIT` | A limit on price offers for this shopper or your store (`details.limit`) |
 | 429 | `LOGIN_RATE_LIMITED`, `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | Slow down: see the limits below |
 | 503 | `PAYMENT_START_FAILED` | The order is kept: retry with the same `Idempotency-Key` |
 
@@ -399,6 +449,8 @@ Errors use the standard `/api` error envelope. The machine-readable code is in `
 | Different codes tried | 60 different codes per 10 minutes per API key (`PROMO_RATE_LIMITED`) |
 | Sign-in code and verify | 30 a minute, plus the code limits above |
 | `shoppers/me` | 120 a minute |
+| Read price offers and their bounds | 120 a minute |
+| Make or answer a price offer | 60 a minute |
 | Place an order | 60 a minute |
 | Read an order | 240 a minute |
 | Return status | 120 a minute |
