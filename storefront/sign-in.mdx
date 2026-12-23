@@ -1,0 +1,314 @@
+---
+title: "Sign a shopper in"
+description: "One-time codes and the shopper token, step by step"
+---
+
+Waysdrop needs to know who is buying: to deliver, to refund, and to show them their orders. The shopper proves it with a one-time code. There is no password.
+
+Your website can have its own accounts too. This sign-in is separate, and it is needed only when the shopper orders.
+
+## How it works
+
+```text
+Shopper's browser          Your server                     Waysdrop
+  types phone       →      POST /shoppers/login-code   →   sends a 6-digit code
+                           keeps loginId               ←   loginId
+  types the code    →      POST /shoppers/verify       →   checks it
+                           keeps shopperToken          ←   shopperToken (30 minutes)
+```
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/login-code" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{ "phone": "+2348000000000", "shopperIp": "203.0.113.7" }'
+
+# the shopper types the code, then:
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/verify" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{ "phone": "+2348000000000", "loginId": "0193b2f4-0000-7000-8000-00000000a101", "code": "123456" }'
+```
+
+```typescript Node.js
+const sent = await sf.shoppers.sendCode(storeId, {
+    phone: "+2348000000000",
+    shopperIp: shopperIpAddress, // the shopper's own IP, not your server's
+});
+// show a box for the code, then:
+const session = await sf.shoppers.verify(storeId, {
+    phone: "+2348000000000", // the same contact
+    loginId: sent.loginId,
+    code,
+});
+// keep session.shopperToken on your server, tied to this shopper only
+```
+
+```python Python
+sent = sf.shoppers.send_code(
+    store_id,
+    {"phone": "+2348000000000", "shopperIp": shopper_ip},  # the shopper's own IP
+)
+# show a box for the code, then:
+session = sf.shoppers.verify(
+    store_id,
+    {"phone": "+2348000000000", "loginId": sent["loginId"], "code": code},
+)
+# keep session["shopperToken"] on your server, tied to this shopper only
+```
+
+```go Go
+phone := waysdrop.StorefrontPhone("+2348000000000")
+sent, err := sf.Shoppers.SendCode(storeID, waysdrop.StorefrontLoginCodeRequest{
+    Contact:   phone,
+    ShopperIP: shopperIP, // the shopper's own IP, not your server's
+})
+if err != nil {
+    return err
+}
+// show a box for the code, then:
+session, err := sf.Shoppers.Verify(storeID, waysdrop.StorefrontVerifyRequest{
+    Contact: phone, LoginID: sent.LoginID, Code: code,
+})
+if err != nil {
+    return err
+}
+// keep session.ShopperToken on your server, tied to this shopper only
+```
+
+```php PHP
+$sent = $sf->shoppers->sendCode($storeId, [
+    'phone' => '+2348000000000',
+    'shopperIp' => $shopperIp, // the shopper's own IP, not your server's
+]);
+// show a box for the code, then:
+$session = $sf->shoppers->verify($storeId, [
+    'phone' => '+2348000000000', // the same contact
+    'loginId' => $sent['loginId'],
+    'code' => $code,
+]);
+// keep $session['shopperToken'] on your server, tied to this shopper only
+```
+
+```rust Rust
+let contact = StorefrontContact::Phone("+2348000000000".into());
+let sent = sf
+    .shoppers()
+    .send_code(&store_id, &StorefrontLoginCodeRequest {
+        contact: contact.clone(),
+        shopper_ip: Some(shopper_ip), // the shopper's own IP, not your server's
+    })
+    .await?;
+// show a box for the code, then:
+let session = sf
+    .shoppers()
+    .verify(&store_id, &StorefrontVerifyRequest { contact, login_id: sent.login_id, code })
+    .await?;
+// keep session.shopper_token on your server, tied to this shopper only
+```
+
+```dart Dart
+const contact = StorefrontPhone('+2348000000000');
+final sent = await sf.shoppers.sendCode(
+  storeId,
+  StorefrontLoginCodeRequest(contact: contact, shopperIp: shopperIp), // the shopper's own IP
+);
+// show a box for the code, then:
+final session = await sf.shoppers.verify(
+  storeId,
+  StorefrontVerifyRequest(contact: contact, loginId: sent.loginId, code: code),
+);
+// keep session.shopperToken on your server, tied to this shopper only
+```
+
+</CodeGroup>
+
+The first call answers:
+
+{/* contract: sendStorefrontShopperCode */}
+```json
+{
+    "success": true,
+    "message": "Code sent",
+    "data": {
+        "loginId": "0193b2f4-0000-7000-8000-00000000a101",
+        "channel": "sms",
+        "expiresInSeconds": 300
+    }
+}
+```
+
+The second:
+
+{/* contract: verifyStorefrontShopper */}
+```json
+{
+    "success": true,
+    "message": "Signed in",
+    "data": {
+        "shopperToken": "<shopper token>",
+        "expiresAt": "2026-12-10T10:30:00.000Z",
+        "canOrder": true
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Login-code request**
+
+| Field | Meaning |
+| --- | --- |
+| `phone`<br />text (up to 32 characters) | With `+` and the country code, such as `+2348000000000`. Needed to place an order. |
+| `email`<br />text (up to 254 characters) | An email sign-in can read orders but cannot place one. |
+| `shopperIp`<br />text | The shopper's own IP address (v4 or v6), not your server's. Spreads your allowance across shoppers. |
+
+**Login-code answer**
+
+| Field | Meaning |
+| --- | --- |
+| `loginId`<br />UUID | Send it back with the code; only this login can use it. |
+| `channel`<br />`sms`, `email` | Where the code went. Tell the shopper to look there. |
+| `expiresInSeconds`<br />whole number | How long the code works. |
+
+**Verify request**
+
+| Field | Meaning |
+| --- | --- |
+| `phone`<br />text (up to 32 characters) | The same phone you sent the code to. |
+| `email`<br />text (up to 254 characters) | The same email you sent the code to. |
+| `loginId`<br />UUID, **required** | From the answer that sent the code. |
+| `code`<br />text, **required** | The 6 digits the shopper typed. On staging it is always `000000`. |
+
+**Verify answer**
+
+| Field | Meaning |
+| --- | --- |
+| `shopperToken`<br />text | Send as `X-Shopper-Token`. Valid for 30 minutes, with this API key and this store only. Keep it on your server. |
+| `expiresAt`<br />date-time | After this, sign the shopper in again. A token cannot be renewed. |
+| `canOrder`<br />true or false | false for an email sign-in, which can read orders but not place one or book a return. |
+
+</Accordion>
+
+<Note>
+**On staging the code is always `000000`.** On live it is sent by text message or email and lasts 5 minutes.
+</Note>
+
+## Phone or email?
+
+| | Phone | Email |
+| --- | --- | --- |
+| Read their orders | Yes | Yes |
+| Place an order, offer a price, book a return | Yes | No: `403 PHONE_REQUIRED` |
+| `canOrder` in the answer | `true` | `false` |
+
+For checkout, ask for a phone number. Send it with `+` and the country code: `+2348000000000`, not `08000000000`.
+
+The answer to `login-code` is the same whether or not the person has a Waysdrop account, so it never tells you who is a customer. A new phone number gets an account when the code is checked.
+
+## Keep the shopper token safe
+
+The shopper token lets you act for that person at your store. It works only together with your secret key.
+
+- **Keep it on your server**, in the shopper's session. Give the browser only your own session cookie.
+- **Never** put it in a URL, a log or another shopper's session.
+- **It lasts 30 minutes** (`expiresAt`) and cannot be renewed. After that, every call with it is `401 SHOPPER_TOKEN_INVALID`: sign the shopper in again. Keep their bag, so that they lose nothing.
+- **It works for one store and one API key.** After you rotate or change the key, shoppers sign in again.
+
+Send it in the `X-Shopper-Token` header.
+
+## Show the shopper their orders
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/me" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN"
+```
+
+{/* contract: getStorefrontShopper */}
+```json
+{
+    "success": true,
+    "message": "Shopper",
+    "data": {
+        "name": "Ada Example",
+        "phone": "+234*****0000",
+        "email": null,
+        "canOrder": true,
+        "orders": {
+            "items": [
+                {
+                    "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+                    "orderNumber": "ORD-100045",
+                    "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+                    "branchName": "Example Store",
+                    "status": "CONFIRMED",
+                    "method": "DELIVERY",
+                    "placedAt": "2026-12-10T10:00:00.000Z",
+                    "total": { "amountMinor": "1550000", "currency": "NGN" },
+                    "payment": "PAID"
+                }
+            ],
+            "page": { "limit": 20, "nextCursor": null }
+        }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Shopper**
+
+| Field | Meaning |
+| --- | --- |
+| `name`<br />text or null | null when the account has none. |
+| `phone`<br />text or null | Masked. |
+| `email`<br />text or null | Masked. |
+| `canOrder`<br />true or false | false for an email sign-in. |
+| `orders`<br />object | Their orders at your store, newest first, wherever they placed them. |
+| `orders.items`<br />list of object | One page of orders. |
+| `orders.page`<br />page | Send `nextCursor` as `cursor` for older orders. |
+
+**Order in a list**
+
+| Field | Meaning |
+| --- | --- |
+| `orderId`<br />UUID | Save it: there is no list of all your store's orders. |
+| `orderNumber`<br />text | The number to show people. |
+| `branchId`<br />UUID | The store or branch that sells it. |
+| `branchName`<br />text or null | The store's or branch's name. |
+| `status`<br />`PENDING_PAYMENT`, `PENDING`, `CONFIRMED`, `PROCESSING`, `COMPLETED`, `DECLINED`, `CANCELLED` | `PENDING_PAYMENT`: placed, not paid. `PENDING`: waiting for the store to accept. `CONFIRMED`: accepted. `PROCESSING`: a courier took the delivery. `COMPLETED`: delivered or collected. `DECLINED`: the store said no. `CANCELLED`: ended before the handover. Handle unknown values. |
+| `method`<br />`DELIVERY`, `PICKUP` | `DELIVERY`: a courier brings it. `PICKUP`: the shopper collects it. |
+| `placedAt`<br />date-time | When it was placed. |
+| `total`<br />money | What the shopper pays for this order, in the currency they were charged in. |
+| `payment`<br />`PENDING`, `PAID`, `PAY_ON_DELIVERY`, `NOT_PAID`, `REFUNDING`, `REFUNDED` | `PENDING`: not paid; send the shopper to `paymentUrl` before `payBefore`. `PAID`: paid; a refund for returned items does not change it. `PAY_ON_DELIVERY`: nothing was due online; it stays this value even when the order ends, so read `status` too. `NOT_PAID`: ended without a payment; nothing to refund. `REFUNDING`: the order ended after it was paid, and the refund is on its way. `REFUNDED`: every refund of the ended order is done. |
+
+</Accordion>
+
+It includes orders they placed at your store in the Waysdrop app. Orders at other stores are never shown. Use `limit` and `cursor` for older ones.
+
+## When it does not work
+
+| Code | What happened | What to do |
+| --- | --- | --- |
+| `400 CONTACT_REQUIRED` | You sent both `phone` and `email`, or neither | Send exactly one |
+| `400 LOGIN_CODE_INVALID` | The code is wrong, too old or already used, or the contact or `loginId` is not the same as before | Let them try again. After 3 wrong guesses the code is dead: send a new one |
+| `403 PASSWORD_LOGIN_REQUIRED` | The account holds money or is a staff account, so a code alone is not enough | Ask them to order in the Waysdrop app |
+| `403 STORE_NOT_TRADING` | Your store is suspended or switched off | Contact Waysdrop support |
+| `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait. Do not retry in a loop |
+
+## Limits on codes
+
+Codes cost money to send, so they are limited:
+
+| Counted for | Limit |
+| --- | --- |
+| Your account (all keys and stores together) | 10 a minute, 120 an hour, 500 a day |
+| One shopper IP address (when you send `shopperIp`) | 2 a minute, 10 an hour |
+| One phone or email, from your account | 5 an hour, 12 a day |
+| One phone or email, from every website together | 10 an hour, 30 a day |
+
+**Send `shopperIp`.** It is the shopper's own address, not your server's. Without it, one person pressing "send again" can use up the allowance of all your shoppers. Behind a proxy or load balancer, read it from the header your proxy sets, not from one the browser can fake.
+
+**Expecting more than 500 sign-ins a day?** Talk to your Waysdrop contact before the launch.
+
+After 10 wrong codes in 15 minutes for one contact (or 40 in a day), even the right code gets `LOGIN_CODE_INVALID` until that time has passed.

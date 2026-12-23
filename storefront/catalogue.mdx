@@ -1,0 +1,546 @@
+---
+title: "Show your store and products"
+description: "Read the store, its branches, products and offers, and keep your copy up to date"
+---
+
+Read these from your server and keep a copy in your own database or cache. Do not call Waysdrop on every page view: refresh your copy with [events](/storefront/events#the-reload-contract).
+
+## Stores
+
+`GET /api/stores` lists your account's stores. `GET /api/stores/{storeId}` returns one of them.
+
+<CodeGroup>
+
+```bash cURL
+curl "$WAYSDROP_API/api/stores" -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+```typescript Node.js
+const { items } = await sf.catalogue.listStores();
+for (const store of items) console.log(store.id, store.name, store.currency);
+```
+
+```python Python
+for store in sf.catalogue.list_stores()["items"]:
+    print(store["id"], store["name"], store["currency"])
+```
+
+```go Go
+stores, err := sf.Catalogue.ListStores(nil)
+if err != nil {
+    return err
+}
+for _, store := range stores.Items {
+    fmt.Println(store.ID, store.Name, store.Currency)
+}
+```
+
+```php PHP
+foreach ($sf->catalogue->listStores()['items'] as $store) {
+    echo $store['id'], ' ', $store['name'], ' ', $store['currency'], PHP_EOL;
+}
+```
+
+```rust Rust
+for store in sf.catalogue().list_stores(Default::default()).await?.items {
+    println!("{} {:?} {}", store.id, store.name, store.currency);
+}
+```
+
+```dart Dart
+final stores = await sf.catalogue.listStores();
+for (final store in stores.items) {
+  print('${store.id} ${store.name} ${store.currency}');
+}
+```
+
+</CodeGroup>
+
+{/* contract: listStorefrontStores */}
+```json
+{
+    "success": true,
+    "message": "Stores retrieved successfully",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000b001",
+                "name": "Example Store",
+                "tag": "examplestore",
+                "tagline": "Everyday basics",
+                "logo": null,
+                "description": "Cotton basics, made in Lagos.",
+                "currency": "NGN",
+                "support": { "email": "help@shop.example", "phone": "+2348000000001" },
+                "returnPolicy": {
+                    "accepted": true,
+                    "windowDays": 7,
+                    "note": "Unworn, with tags.",
+                    "paidBy": "STORE",
+                    "storeShareBps": null
+                },
+                "openNow": true,
+                "takingOrders": true,
+                "opensAt": null,
+                "closedUntil": null,
+                "timezone": "Africa/Lagos",
+                "openingHours": [
+                    { "day": "MONDAY", "opens": "09:00", "closes": "18:00" },
+                    { "day": "SATURDAY", "opens": "10:00", "closes": "16:00" }
+                ],
+                "updatedAt": "2026-12-01T09:30:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID | Use as `storeId` in every other route. |
+| `name`<br />text or null | The store's name. |
+| `tag`<br />text or null | The store's handle in the Waysdrop app. |
+| `tagline`<br />text or null | The short banner line from the store's page settings. |
+| `logo`<br />object or null | null when the store has no logo. |
+| `description`<br />text or null | The store's own text about itself. null when it wrote none. |
+| `currency`<br />text | The store's own currency (the default for every price on this API). |
+| `support`<br />object | How a shopper reaches the store. |
+| `support.email`<br />text or null | null when the store gave none. |
+| `support.phone`<br />text or null | null when the store gave none. |
+| `returnPolicy`<br />object or null | null when the store has stated no policy. |
+| `returnPolicy.accepted`<br />true or false | false: the store takes nothing back. |
+| `returnPolicy.windowDays`<br />whole number or null | Days after delivery in which a return can be booked. |
+| `returnPolicy.note`<br />text or null | The store's own words about returns. Show them to the shopper. |
+| `returnPolicy.paidBy`<br />`STORE`, `CUSTOMER`, `SPLIT` or null | Who pays the return delivery. |
+| `returnPolicy.storeShareBps`<br />whole number or null | `SPLIT` only: the store's share of the return delivery in basis points (5000 = 50%). |
+| `openNow`<br />true or false or null | null when the store set no hours (it counts as open). |
+| `takingOrders`<br />true or false | Switched on, trading and not closed for good. False while suspended, switched off or "Unavailable", and during a holiday the store planned. |
+| `opensAt`<br />date-time or null | When it opens next. null while it is open, or when it set no hours. |
+| `closedUntil`<br />date-time or null | During a holiday the store planned, when it opens again (or the holiday ends, when no hours follow within a week). Null otherwise. |
+| `timezone`<br />text | IANA name, such as `Africa/Lagos`. `openingHours` are in this time zone. |
+| `openingHours`<br />list of object | The normal week. A day that is missing is a day it is closed. Empty when no hours are set (it counts as always open). |
+| `updatedAt`<br />date-time | The newest change of anything this object shows. |
+
+</Accordion>
+
+**Open, closed and on holiday.** Three fields answer three questions:
+
+| Question | Field |
+| --- | --- |
+| Can a shopper order? | `takingOrders`. When it is `false`, hide the Pay button |
+| Is it open right now? | `openNow`. A shopper can still order from a closed store: the order waits until it opens |
+| When is it back? | `closedUntil` during a planned holiday, else `opensAt` |
+
+These follow the clock, so no event is sent when a store opens or closes. Work out "open now" from `openingHours` and `timezone`, or read the store again every few minutes.
+
+## Branches
+
+`GET /api/stores/{storeId}/branches` lists every place the store sells from. The store itself comes with `main: true`, and its branch id is the store's own id. A store without branches has that one entry.
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches" -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+{/* contract: listStorefrontBranches */}
+```json
+{
+    "success": true,
+    "message": "Branches retrieved successfully",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000b001",
+                "name": "Example Store",
+                "main": true,
+                "address": {
+                    "line1": "1 Example Road",
+                    "line2": null,
+                    "city": "Ikeja",
+                    "state": "Lagos",
+                    "postalCode": null,
+                    "country": "Nigeria",
+                    "countryCode": "NG"
+                },
+                "location": { "lat": 6.6018, "lng": 3.3515 },
+                "pickup": true,
+                "openNow": true,
+                "takingOrders": true,
+                "opensAt": null,
+                "closedUntil": null,
+                "timezone": "Africa/Lagos",
+                "openingHours": [
+                    { "day": "MONDAY", "opens": "09:00", "closes": "18:00" },
+                    { "day": "SATURDAY", "opens": "10:00", "closes": "16:00" }
+                ],
+                "updatedAt": "2026-12-01T09:30:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID | Use as `branchId` on the stock routes and for a pickup. |
+| `name`<br />text or null | The branch's name. |
+| `main`<br />true or false | The store itself, which sells from its main address. |
+| `address`<br />object or null | null when the branch has no address yet. |
+| `address.line1`<br />text | Street and number. |
+| `address.line2`<br />text or null | The rest of the street address. null when there is none. |
+| `address.city`<br />text or null | City or local area. |
+| `address.state`<br />text or null | State or region. |
+| `address.postalCode`<br />text or null | null when there is none. |
+| `address.country`<br />text | The country's name. |
+| `address.countryCode`<br />text or null | Two letters, such as `NG`. |
+| `location`<br />object or null | The point on the map. null when not set. Note: longitude is `lng` here and `lon` in delivery addresses. |
+| `location.lat`<br />number | Latitude. |
+| `location.lng`<br />number | Longitude. |
+| `pickup`<br />true or false | A buyer can collect an order here. |
+| `openNow`<br />true or false or null | null when the branch set no hours (it counts as open). |
+| `takingOrders`<br />true or false | false: its items cannot be ordered now. |
+| `opensAt`<br />date-time or null | When it opens next. null while it is open, or when it set no hours. |
+| `closedUntil`<br />date-time or null | During a holiday the branch planned, when it opens again; null otherwise. |
+| `timezone`<br />text | IANA name. `openingHours` are in this time zone. |
+| `openingHours`<br />list of object | The normal week. A day that is missing is a day it is closed. Empty when no hours are set (it counts as always open). |
+| `updatedAt`<br />date-time | The newest change of anything this object shows. |
+
+</Accordion>
+
+`pickup: true` means shoppers can collect orders there.
+
+<Warning>
+**Each branch sells its own copies of products, with their own ids.** The product list shows the main store's copies only. An order with those ids is sold by the main store, and can be collected only there. You get the ids of a branch's own copies only when you [send products](/storefront/stock-and-sync#send-products) with that `branchId`: keep the `productId` from the answer.
+</Warning>
+
+## Products
+
+`GET /api/stores/{storeId}/products` lists what is on sale, newest first. `GET /api/stores/{storeId}/products/{idOrSlug}` returns one.
+
+<CodeGroup>
+
+```bash cURL
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/products?limit=50" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+```typescript Node.js
+const products: StorefrontProduct[] = [];
+let cursor: string | undefined;
+do {
+    const page = await sf.catalogue.listProducts(storeId, { limit: 50, cursor });
+    products.push(...page.items);
+    cursor = page.page.nextCursor ?? undefined;
+} while (cursor);
+```
+
+```python Python
+products = []
+cursor = None
+while True:
+    page = sf.catalogue.list_products(store_id, limit=50, cursor=cursor)
+    products += page["items"]
+    cursor = page["page"]["nextCursor"]
+    if cursor is None:
+        break
+```
+
+```go Go
+var products []waysdrop.StorefrontProduct
+params := waysdrop.StorefrontListProductsParams{Limit: 50}
+for {
+    page, err := sf.Catalogue.ListProducts(storeID, &params)
+    if err != nil {
+        return err
+    }
+    products = append(products, page.Items...)
+    if page.Page.NextCursor == nil {
+        break
+    }
+    params.Cursor = *page.Page.NextCursor
+}
+```
+
+```php PHP
+$products = [];
+$cursor = null;
+do {
+    $page = $sf->catalogue->listProducts($storeId, array_filter(['limit' => 50, 'cursor' => $cursor]));
+    $products = array_merge($products, $page['items']);
+    $cursor = $page['page']['nextCursor'];
+} while ($cursor !== null);
+```
+
+```rust Rust
+let mut products = Vec::new();
+let mut params = ListStorefrontProductsParams { limit: Some(50), ..Default::default() };
+loop {
+    let page = sf.catalogue().list_products(&store_id, Some(&params)).await?;
+    products.extend(page.items);
+    params.cursor = page.page.next_cursor;
+    if params.cursor.is_none() {
+        break;
+    }
+}
+```
+
+```dart Dart
+final products = <StorefrontProduct>[];
+String? cursor;
+do {
+  final page = await sf.catalogue
+      .listProducts(storeId, ListStorefrontProductsParams(limit: 50, cursor: cursor));
+  products.addAll(page.items);
+  cursor = page.page.nextCursor;
+} while (cursor != null);
+```
+
+</CodeGroup>
+
+{/* contract: listStorefrontProducts */}
+```json
+{
+    "success": true,
+    "message": "Products retrieved successfully",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000e201",
+                "slug": "cotton-boxers-01hgwp7t2k",
+                "name": "Cotton Boxers",
+                "sku": "BX",
+                "description": "Soft cotton boxers.",
+                "images": [
+                    {
+                        "url": "https://cdn.shop.example/bx-1.jpg",
+                        "width": 1200,
+                        "height": 1200,
+                        "sizes": []
+                    }
+                ],
+                "category": ["Fashion", "Underwear"],
+                "attributes": [{ "key": "Range", "value": "Active" }],
+                "options": [{ "name": "Size", "values": ["M", "L"] }],
+                "variants": [
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000e301",
+                        "sku": "BX-M",
+                        "options": { "Size": "M" },
+                        "image": null,
+                        "price": { "amountMinor": "1250000", "currency": "NGN" },
+                        "compareAt": null,
+                        "offerEndsAt": null,
+                        "currency": "NGN",
+                        "available": 24,
+                        "stockState": "IN_STOCK"
+                    },
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000e302",
+                        "sku": "BX-L",
+                        "options": { "Size": "L" },
+                        "image": null,
+                        "price": { "amountMinor": "1250000", "currency": "NGN" },
+                        "compareAt": null,
+                        "offerEndsAt": null,
+                        "currency": "NGN",
+                        "available": 0,
+                        "stockState": "SOLD_OUT"
+                    }
+                ],
+                "needsChoices": false,
+                "takesPriceOffers": true,
+                "weightGrams": 150,
+                "updatedAt": "2026-12-01T09:30:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Product**
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID | Buy with this as `productId` only when the product has no variants. |
+| `slug`<br />text | A readable name and a short id; keeps working after a rename. |
+| `name`<br />text | The product's name. |
+| `sku`<br />text or null | Your own code for the product. null when none was set. |
+| `description`<br />text or null | null when the store wrote none. |
+| `images`<br />list of object | The first one is the main picture. |
+| `category`<br />list of text | From the widest category to the narrowest (at most 3). |
+| `attributes`<br />list of object | The store's own fields (fabric, season, range...). |
+| `options`<br />list of object | The choices a buyer has, such as Size and Colour. Empty for a product without variants. |
+| `variants`<br />list of object | What can be bought. Always at least one entry; a product without variants has one with `id: null`. |
+| `needsChoices`<br />true or false | The buyer must pick an add-on first, which this API does not list. |
+| `takesPriceOffers`<br />true or false | A signed-in shopper can offer a lower price now (`makeStorefrontPriceOffer`). |
+| `weightGrams`<br />whole number | Weight of one, in grams. Delivery prices use it. |
+| `updatedAt`<br />date-time | When the product was last edited. Stock and offers do not change it. |
+
+**Variant**
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID or null | null for a product without variants (buy it by its product id). |
+| `sku`<br />text or null | Your own code for it. null when none was set. |
+| `options`<br />object | What makes this variant: option name to value, such as `{ "Size": "M" }`. Empty for a product without variants. |
+| `image`<br />object or null | This variant's own picture. null: use the product's `images`. |
+| `price`<br />money | What a buyer pays now for one, offers that apply by themselves included. |
+| `compareAt`<br />money or null | The usual price while an automatic offer lowers `price`; else null. |
+| `offerEndsAt`<br />date-time or null | When the lower price ends. null when no offer lowers it, or the offer has no end. |
+| `currency`<br />text | The same currency as `price`. |
+| `available`<br />whole number or null | What can be sold now; null when not counted. |
+| `stockState`<br />`IN_STOCK`, `LOW_STOCK`, `SOLD_OUT`, `UNLIMITED` | `UNLIMITED`: the store does not count it (`available` null). `LOW_STOCK` follows the store's own threshold. |
+
+**Picture**
+
+| Field | Meaning |
+| --- | --- |
+| `url`<br />URL | The picture at full size. |
+| `width`<br />whole number or null | In pixels. null when not known yet. |
+| `height`<br />whole number or null | In pixels. null when not known yet. |
+| `sizes`<br />list of object | Smaller ready copies. Empty until they are made: use `url` then. |
+| `sizes[].width`<br />whole number | In pixels. |
+| `sizes[].webp`<br />URL | This size as WebP. |
+| `sizes[].avif`<br />URL | This size as AVIF. |
+
+</Accordion>
+
+**Which id do I buy with?**
+
+- The product has variants (Size, Colour): use `variants[].id` as `variantId`.
+- The product has none: `variants` still has one entry, with `id: null`. Use the product's own `id` as `productId`.
+
+```text
+buy with = variant.id is not null ? { "variantId": variant.id } : { "productId": product.id }
+```
+
+**Prices.** `price` is what a buyer pays now. When an offer lowers it, `compareAt` is the usual price (show it struck through) and `offerEndsAt` is when the offer ends. Otherwise both are `null`.
+
+**Stock.** `available` is what can be sold now.
+
+| `stockState` | `available` | What to show |
+| --- | --- | --- |
+| `IN_STOCK` | a number | Add to bag |
+| `LOW_STOCK` | a number | "Only 3 left". The store decides what "low" means |
+| `SOLD_OUT` | `0` | Sold out |
+| `UNLIMITED` | `null` | Add to bag. The store does not count this item, so do not read `null` as 0 |
+
+**Page addresses.** `slug` is a readable name plus a short id. It keeps working after the product is renamed, so you can use it in your own URLs.
+
+**Add-ons.** `needsChoices: true` means the buyer must pick an add-on this API does not list. Leave the product out, or send the shopper to the Waysdrop app.
+
+### Filters
+
+| Query | Meaning | Example |
+| --- | --- | --- |
+| `q` | Words in the name or SKU | `q=boxers` |
+| `category` | A category name, at any level | `category=Underwear` |
+| `tag` | One attribute as `key=value`. Repeat it for more (at most 5); all must match | `tag=Range=Active` |
+| `ids` | Up to 50 product ids, separated by commas | `ids=0193…,0194…` |
+| `updatedSince` | Products edited since this time. **Stock and offers are not edits**: follow events for those | `updatedSince=2026-12-01T00:00:00Z` |
+| `currency` | Show prices in this currency | `currency=GHS` |
+| `limit`, `cursor` | [Paging](/storefront/basics#lists) | `limit=50` |
+
+**Other currencies.** A price the store typed in the currency you ask for is used exactly. Any other price is converted at the rate of the moment, so it can differ a little between two reads. `422 CURRENCY_UNAVAILABLE` means there is no rate now.
+
+## Offers
+
+`GET /api/stores/{storeId}/offers` lists the promotions checkout applies by itself: "15% off", "Buy 2, get 1 free", free delivery. Show `title` and `subtitle`. You do not have to calculate anything: the quote already includes them.
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/offers" -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+{/* contract: listStorefrontOffers */}
+```json
+{
+    "success": true,
+    "message": "Offers retrieved successfully",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000f301",
+                "title": "15% off",
+                "subtitle": "On all orders above NGN 20,000",
+                "note": null,
+                "name": "December sale",
+                "description": null,
+                "kind": "DISCOUNT",
+                "appliesTo": "ITEMS",
+                "percentOff": "15",
+                "amountOff": null,
+                "maxDiscount": null,
+                "buyGet": null,
+                "tiers": [],
+                "gift": null,
+                "minSpend": { "amountMinor": "2000000", "currency": "NGN" },
+                "maxSpend": null,
+                "products": [],
+                "audience": "EVERYONE",
+                "endsAt": "2027-01-01T00:00:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Offer**
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID | The id in `offer.updated` events and in a quote's `offers`. |
+| `title`<br />text | Ready to show, e.g. "15% off", "Buy 2, get 1 free". |
+| `subtitle`<br />text | Ready to show under the title: what it covers and from which spend. |
+| `note`<br />text or null | A condition to show in small print. null when there is none. |
+| `name`<br />text or null | The store's own name for it. |
+| `description`<br />text or null | The store's own text about the offer. null when it wrote none. |
+| `kind`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How the offer works. The matching fields are filled and the others are null or empty: `percentOff` or `amountOff` for a discount, `buyGet`, `tiers`, or `gift`. |
+| `appliesTo`<br />`ITEMS`, `DELIVERY_FEE`, `SERVICE_FEE` | What gets cheaper. |
+| `percentOff`<br />text or null | Decimal text, "12.5" = 12.5%. |
+| `amountOff`<br />money or null | A fixed amount off. null when the offer takes a percentage off. |
+| `maxDiscount`<br />money or null | The most it takes off one order. |
+| `buyGet`<br />object or null | `BXGY` only: buy this many, get this many free. |
+| `buyGet.buy`<br />whole number | How many the buyer pays for. |
+| `buyGet.get`<br />whole number | How many come free. |
+| `tiers`<br />list of object | `QTY_TIERS` and `SPEND_TIERS` only: the steps. |
+| `gift`<br />object or null | `GIFT` only: the free product. `unitsLeft` is null when the gift is not limited. |
+| `gift.productId`<br />UUID | The gift. |
+| `gift.name`<br />text | The gift's name. |
+| `gift.unitsLeft`<br />whole number or null | Gifts left. null when they are not limited. |
+| `minSpend`<br />money or null | The bag must reach this. null: no minimum. |
+| `maxSpend`<br />money or null | The bag must not pass this. null: no maximum. |
+| `products`<br />list of object | Products it covers; empty means every product of the store. |
+| `products[].id`<br />UUID | The product's id. |
+| `products[].name`<br />text | The product's name. |
+| `audience`<br />`EVERYONE`, `PAST_BUYERS` | Only these two are listed. `PAST_BUYERS`: only buyers with a delivered order from this store. |
+| `endsAt`<br />date-time or null | null: no end date. |
+
+**Offer step (tiers)**
+
+| Field | Meaning |
+| --- | --- |
+| `minQuantity`<br />whole number or null | Buy at least this many. null on a spend tier. |
+| `minSpend`<br />money or null | Spend at least this. null on a quantity tier. |
+| `percentOff`<br />text or null | Decimal text, "12.5" = 12.5%. |
+| `amountOff`<br />money or null | A fixed amount off. null when the tier takes a percentage off. |
+
+</Accordion>
+
+**Not in this list, on purpose:**
+
+- Discount codes. Any code may be private. If your store ran a campaign with a code, show it on your site yourself.
+- Offers Waysdrop pays for. They work only in the Waysdrop app.
+- Offers for one shopper or for new customers.
+
+`audience: "PAST_BUYERS"` applies only to a signed-in shopper who already has a delivered order from your store.

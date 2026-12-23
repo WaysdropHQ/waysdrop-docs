@@ -17,12 +17,29 @@
                 "get-started/integration-guide",
                 "get-started/migrate-to-v2",
                 "get-started/multi-stop-deliveries",
-                "get-started/storefront",
                 "get-started/oauth",
                 "get-started/errors",
                 "get-started/webhooks",
                 "get-started/embed-widget",
                 "get-started/sdks"
+            ]
+        },
+        {
+            "group": "Storefront API",
+            "pages": [
+                "get-started/storefront",
+                "storefront/quickstart",
+                "storefront/basics",
+                "storefront/catalogue",
+                "storefront/stock-and-sync",
+                "storefront/sign-in",
+                "storefront/orders",
+                "storefront/payment",
+                "storefront/events",
+                "storefront/price-offers",
+                "storefront/returns",
+                "storefront/errors",
+                "storefront/going-live"
             ]
         },
         {

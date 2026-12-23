@@ -1,0 +1,571 @@
+---
+title: "Send stock and products"
+description: "Keep Waysdrop and your own system equal, without selling the same item twice"
+---
+
+Your store sells in several places at once: your website, the Waysdrop app, perhaps a shop counter. This page shows how to keep the counts right.
+
+**You may not need this page.** If your team keeps products and stock in Waysdrop, only [read them](/storefront/catalogue). Use these routes when your own system is where stock or products are kept.
+
+## Read stock
+
+`GET /api/stores/{storeId}/branches/{branchId}/stock` lists what one branch can sell now. Without branches, use the store's own id as `branchId`.
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches/$BRANCH_ID/stock" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+{/* contract: listStorefrontBranchStock */}
+```json
+{
+    "success": true,
+    "message": "Stock retrieved successfully",
+    "data": {
+        "items": [
+            {
+                "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+                "sku": "BX-M",
+                "available": 24,
+                "stockState": "IN_STOCK"
+            },
+            {
+                "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                "variantId": "0193b2f4-0000-7000-8000-00000000e302",
+                "sku": "BX-L",
+                "available": 0,
+                "stockState": "SOLD_OUT"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+<Accordion title="Every field">
+
+| Field | Meaning |
+| --- | --- |
+| `productId`<br />UUID or null | The store's product id; null when only the branch sells it. |
+| `variantId`<br />UUID or null | The store's variant id; null for a product without variants (or a branch-only item). |
+| `sku`<br />text or null | Your own code for it. null when none was set. |
+| `available`<br />whole number or null | What this branch can sell now. null when it does not count the item. |
+| `stockState`<br />`IN_STOCK`, `LOW_STOCK`, `SOLD_OUT`, `UNLIMITED` | `UNLIMITED`: the store does not count it (`available` null). `LOW_STOCK` follows the store's own threshold. |
+
+</Accordion>
+
+## Set stock
+
+`PUT /api/stores/{storeId}/branches/{branchId}/stock` sets up to 500 counts.
+
+<CodeGroup>
+
+```bash cURL
+curl -X PUT "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches/$BRANCH_ID/stock" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: stock-2026-12-10-0001" \
+  -H "Content-Type: application/json" \
+  -d '{ "items": [
+        { "sku": "BX-M", "available": 20, "expected": 24 },
+        { "sku": "BX-L", "available": 5, "expected": 6 }
+      ] }'
+```
+
+```typescript Node.js
+const pushed = await sf.stock.set(
+    storeId,
+    branchId,
+    [{ sku: "BX-M-BLK", available: 24, expected: 30 }],
+    { idempotencyKey: stockBatchKey },
+);
+for (const row of pushed.items) {
+    if (row.status === "CONFLICT") {
+        // sold on Waysdrop since you read it: row.available is the count now
+    } else if (row.status === "FAILED") {
+        console.error(row.index, row.error?.code, row.error?.message);
+    }
+}
+```
+
+```python Python
+pushed = sf.stock.set(
+    store_id,
+    branch_id,
+    [{"sku": "BX-M-BLK", "available": 24, "expected": 30}],
+    idempotency_key=stock_batch_key,
+)
+for row in pushed["items"]:
+    if row["status"] == "CONFLICT":
+        pass  # sold on Waysdrop since you read it: row["available"] is the count now
+    elif row["status"] == "FAILED":
+        print(row["index"], row["error"]["code"], row["error"]["message"])
+```
+
+```go Go
+rows := []waysdrop.StorefrontStockRow{waysdrop.StockBySKU("BX-M-BLK", 24).WithExpected(30)}
+pushed, err := sf.Stock.Set(storeID, branchID, rows, waysdrop.StorefrontCallOptions{IdempotencyKey: stockBatchKey})
+if err != nil {
+    return err
+}
+for _, row := range pushed.Items {
+    if row.Status == waysdrop.StockResultConflict {
+        // sold on Waysdrop since you read it: *row.Available is the count now
+    } else if row.Error != nil {
+        log.Println(row.Index, row.Error.Code, row.Error.Message)
+    }
+}
+```
+
+```php PHP
+$rows = [['sku' => 'BX-M-BLK', 'available' => 24, 'expected' => 30]];
+$pushed = $sf->stock->set($storeId, $branchId, $rows, $stockBatchKey);
+foreach ($pushed['items'] as $row) {
+    if ($row['status'] === 'CONFLICT') {
+        // sold on Waysdrop since you read it: $row['available'] is the count now
+    } elseif ($row['status'] === 'FAILED') {
+        error_log($row['index'] . ' ' . $row['error']['code'] . ' ' . $row['error']['message']);
+    }
+}
+```
+
+```rust Rust
+let rows = [StorefrontStockRow::by_sku("BX-M-BLK", 24).expected(30)];
+let pushed = sf.stock().set(&store_id, &branch_id, &rows, &stock_batch_key).await?;
+for row in pushed.items {
+    if row.status == "CONFLICT" {
+        // sold on Waysdrop since you read it: row.available is the count now
+    } else if let Some(error) = row.error {
+        eprintln!("{} {} {}", row.index, error.code, error.message);
+    }
+}
+```
+
+```dart Dart
+final pushed = await sf.stock.set(
+  storeId,
+  branchId,
+  const [StorefrontStockRow.bySku('BX-M-BLK', available: 24, expected: 30)],
+  idempotencyKey: stockBatchKey,
+);
+for (final row in pushed.items) {
+  if (row.status == 'CONFLICT') {
+    // sold on Waysdrop since you read it: row.available is the count now
+  } else if (row.error != null) {
+    stderr.writeln('${row.index} ${row.error!.code} ${row.error!.message}');
+  }
+}
+```
+
+</CodeGroup>
+
+{/* contract: setStorefrontBranchStock */}
+```json
+{
+    "success": true,
+    "message": "Stock received",
+    "data": {
+        "updated": 1,
+        "unchanged": 0,
+        "conflicts": 1,
+        "failed": 0,
+        "items": [
+            { "index": 0, "status": "UPDATED", "available": 20, "error": null },
+            {
+                "index": 1,
+                "status": "CONFLICT",
+                "available": 7,
+                "error": {
+                    "code": "STOCK_CHANGED",
+                    "message": "The count is no longer the expected one. Read it again, then send the new figure."
+                }
+            }
+        ]
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Row you send**
+
+| Field | Meaning |
+| --- | --- |
+| `sku`<br />text (up to 200 characters) | Your own code for the item: the simplest way to name it. |
+| `variantId`<br />UUID | The store's or the branch's variant id. |
+| `productId`<br />UUID | For a product without variants. |
+| `available`<br />whole number (0 to 1000000), **required** | Units that can still be sold. Units held by unfinished Waysdrop orders are not part of it and stay held. |
+| `expected`<br />whole number (0 to 1000000) | The `available` you last read (as listed, so min(product, variant) for a variant capped by its product). Given, the row is set only if the listed `available` is still that, read under the lock (else `CONFLICT`, `STOCK_CHANGED`). |
+
+**Row result**
+
+| Field | Meaning |
+| --- | --- |
+| `index`<br />whole number | The row's place in your request, from 0. |
+| `status`<br />`UPDATED`, `UNCHANGED`, `CONFLICT`, `FAILED` | `UPDATED`: set. `UNCHANGED`: it already had this count. `CONFLICT`: it is no longer `expected`; nothing was written. `FAILED`: see `error`. |
+| `available`<br />whole number or null | The count now; on a `CONFLICT`, the current `available` as listed (min(product, variant) for a capped variant), read under the lock (null = not counted). |
+| `error`<br />object or null | null when the row was set or already right. |
+
+</Accordion>
+
+### What `available` means
+
+It is the number that **can still be sold**, not a change ("-4") and not what is on the shelf. Units in unfinished Waysdrop orders are already taken out, and Waysdrop keeps holding them. Do not count them in.
+
+Example: 26 are on the shelf and 2 of them are in Waysdrop orders waiting for a courier. Send `24`.
+
+### Why you should send `expected`
+
+Without it, this happens:
+
+1. You read `available: 24`.
+2. A shopper buys 1 in the Waysdrop app. Waysdrop now has 23.
+3. You sell 4 at your counter, work out 24 - 4 = 20, and send `20`.
+4. Waysdrop now says 20. The right number is 19: the app's sale was lost, and you can sell one item you do not have.
+
+`expected` is the count you last read. Waysdrop sets the row only if the count is **still** that number. If not, the row comes back as `CONFLICT`, nothing is written, and `available` is the count now. Take off what you sold and send it again:
+
+```text
+read 24, sold 4 at the counter  →  send { available: 20, expected: 24 }
+CONFLICT, available: 23         →  send { available: 19, expected: 23 }   (23 - 4)
+UPDATED
+```
+
+### Row results
+
+The call answers `200` even when some rows failed. **Always read each row's `status`.**
+
+| `status` | Meaning | What to do |
+| --- | --- | --- |
+| `UPDATED` | The count was set | Nothing |
+| `UNCHANGED` | It already had this count | Nothing |
+| `CONFLICT` | The count is no longer `expected` | Work it out again from `available`, then send it with a new key |
+| `FAILED` | See `error.code` | See below |
+
+| Code | Meaning |
+| --- | --- |
+| `STOCK_CHANGED` | CONFLICT row: the listed `available` is no longer `expected`; nothing was written and `available` is the current listed figure, read under the lock. |
+| `NOT_FOUND` | The branch has no such product or variant. |
+| `AMBIGUOUS_SKU` | Two items have this SKU: send `variantId`. |
+| `VARIANT_REQUIRED` | The product is counted per variant: send the variant's SKU or id. |
+| `DUPLICATE_ROW` | The same item is in this request twice (every copy fails). |
+| `ONE_IDENTIFIER` | Send exactly one of sku, variantId and productId. |
+| `TRY_AGAIN` | A short conflict with another change: send this row again. |
+| `REFUSED` | Another rule of the store. `message` says which. |
+
+New codes can appear: treat one you do not know as a general failure and show its message.
+
+A new set of counts needs a new `Idempotency-Key`. With an old key you get the old answer back, and nothing is set.
+
+## Send products
+
+`POST /api/stores/{storeId}/products/sync` creates or updates up to 100 products. A product is found by its **exact `sku`**.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/products/sync" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: products-2026-12-10-0001" \
+  -H "Content-Type: application/json" \
+  -d '{ "products": [{
+        "sku": "BX",
+        "name": "Cotton Boxers",
+        "price": { "amountMinor": "1250000", "currency": "NGN" },
+        "images": ["https://cdn.shop.example/bx-1.jpg"],
+        "category": ["Fashion", "Underwear"],
+        "weightGrams": 150,
+        "options": [{ "name": "Size", "values": ["M", "L"] }],
+        "variants": [
+          { "sku": "BX-M", "options": { "Size": "M" } },
+          { "sku": "BX-L", "options": { "Size": "L" } }
+        ]
+      }] }'
+```
+
+```typescript Node.js
+const result = await sf.catalogue.syncProducts(
+    storeId,
+    {
+        products: [
+            {
+                sku: "BX",
+                name: "Cotton Boxers",
+                price: { amountMinor: "1250000", currency: "NGN" },
+                images: ["https://cdn.shop.example/bx-1.jpg"],
+                category: ["Fashion", "Underwear"],
+                weightGrams: 150,
+                options: [{ name: "Size", values: ["M", "L"] }],
+                variants: [
+                    { sku: "BX-M", options: { Size: "M" } },
+                    { sku: "BX-L", options: { Size: "L" } },
+                ],
+            },
+        ],
+    },
+    { idempotencyKey: syncBatchKey },
+);
+for (const row of result.items) {
+    if (row.status === "FAILED") console.error(row.sku, row.error?.code, row.error?.message);
+}
+```
+
+```python Python
+result = sf.catalogue.sync_products(
+    store_id,
+    {
+        "products": [
+            {
+                "sku": "BX",
+                "name": "Cotton Boxers",
+                "price": {"amountMinor": "1250000", "currency": "NGN"},
+                "images": ["https://cdn.shop.example/bx-1.jpg"],
+                "category": ["Fashion", "Underwear"],
+                "weightGrams": 150,
+                "options": [{"name": "Size", "values": ["M", "L"]}],
+                "variants": [
+                    {"sku": "BX-M", "options": {"Size": "M"}},
+                    {"sku": "BX-L", "options": {"Size": "L"}},
+                ],
+            }
+        ]
+    },
+    idempotency_key=sync_batch_key,
+)
+for row in result["items"]:
+    if row["status"] == "FAILED":
+        print(row["sku"], row["error"]["code"], row["error"]["message"])
+```
+
+```go Go
+weight := 150
+result, err := sf.Catalogue.SyncProducts(storeID, waysdrop.StorefrontProductSyncRequest{
+    Products: []waysdrop.StorefrontSyncProduct{{
+        SKU:         "BX",
+        Name:        "Cotton Boxers",
+        Price:       &waysdrop.StorefrontSyncPrice{AmountMinor: "1250000", Currency: "NGN"},
+        Images:      []string{"https://cdn.shop.example/bx-1.jpg"},
+        Category:    []string{"Fashion", "Underwear"},
+        WeightGrams: &weight,
+        Options:     []waysdrop.StorefrontProductOption{{Name: "Size", Values: []string{"M", "L"}}},
+        Variants: []waysdrop.StorefrontSyncVariant{
+            {SKU: "BX-M", Options: map[string]string{"Size": "M"}},
+            {SKU: "BX-L", Options: map[string]string{"Size": "L"}},
+        },
+    }},
+}, waysdrop.StorefrontCallOptions{IdempotencyKey: syncBatchKey})
+if err != nil {
+    return err
+}
+for _, row := range result.Items {
+    if row.Error != nil {
+        log.Println(row.SKU, row.Error.Code, row.Error.Message)
+    }
+}
+```
+
+```php PHP
+$result = $sf->catalogue->syncProducts($storeId, [
+    'products' => [[
+        'sku' => 'BX',
+        'name' => 'Cotton Boxers',
+        'price' => ['amountMinor' => '1250000', 'currency' => 'NGN'],
+        'images' => ['https://cdn.shop.example/bx-1.jpg'],
+        'category' => ['Fashion', 'Underwear'],
+        'weightGrams' => 150,
+        'options' => [['name' => 'Size', 'values' => ['M', 'L']]],
+        'variants' => [
+            ['sku' => 'BX-M', 'options' => ['Size' => 'M']],
+            ['sku' => 'BX-L', 'options' => ['Size' => 'L']],
+        ],
+    ]],
+], $syncBatchKey);
+foreach ($result['items'] as $row) {
+    if ($row['status'] === 'FAILED') {
+        error_log($row['sku'] . ' ' . $row['error']['code'] . ' ' . $row['error']['message']);
+    }
+}
+```
+
+```rust Rust
+let variant = |sku: &str, size: &str| StorefrontSyncVariant {
+    sku: Some(sku.into()),
+    options: [("Size".to_string(), size.to_string())].into(),
+    ..Default::default()
+};
+let product = StorefrontSyncProduct {
+    name: Some("Cotton Boxers".into()),
+    price: Some(StorefrontSyncPrice { amount_minor: "1250000".into(), currency: "NGN".into() }),
+    images: Some(vec!["https://cdn.shop.example/bx-1.jpg".into()]),
+    category: Some(vec!["Fashion".into(), "Underwear".into()]),
+    weight_grams: Some(150),
+    options: Some(vec![StorefrontSyncOption {
+        name: "Size".into(),
+        values: vec!["M".into(), "L".into()],
+    }]),
+    variants: Some(vec![variant("BX-M", "M"), variant("BX-L", "L")]),
+    ..StorefrontSyncProduct::new("BX")
+};
+let body = StorefrontProductSyncRequest { branch_id: None, products: vec![product] };
+let result = sf.catalogue().sync_products(&store_id, &body, &sync_batch_key).await?;
+for row in result.items {
+    if let Some(error) = row.error {
+        eprintln!("{} {} {}", row.sku, error.code, error.message);
+    }
+}
+```
+
+```dart Dart
+final result = await sf.catalogue.syncProducts(
+  storeId,
+  const StorefrontProductSyncRequest(products: [
+    StorefrontSyncProduct(
+      sku: 'BX',
+      name: 'Cotton Boxers',
+      price: StorefrontSyncPrice(amountMinor: '1250000', currency: 'NGN'),
+      images: ['https://cdn.shop.example/bx-1.jpg'],
+      category: ['Fashion', 'Underwear'],
+      weightGrams: 150,
+      options: [StorefrontProductOption(name: 'Size', values: ['M', 'L'])],
+      variants: [
+        StorefrontSyncVariant(sku: 'BX-M', options: {'Size': 'M'}),
+        StorefrontSyncVariant(sku: 'BX-L', options: {'Size': 'L'}),
+      ],
+    ),
+  ]),
+  idempotencyKey: syncBatchKey,
+);
+for (final row in result.items) {
+  if (row.error != null) {
+    stderr.writeln('${row.sku} ${row.error!.code} ${row.error!.message}');
+  }
+}
+```
+
+</CodeGroup>
+
+{/* contract: syncStorefrontProducts */}
+```json
+{
+    "success": true,
+    "message": "Products received",
+    "data": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "failed": 0,
+        "items": [
+            {
+                "index": 0,
+                "sku": "BX",
+                "status": "CREATED",
+                "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                "imagesPending": true,
+                "error": null
+            }
+        ]
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Request**
+
+| Field | Meaning |
+| --- | --- |
+| `branchId`<br />UUID | The branch whose own copies these are; left out, the main store. |
+| `products`<br />list of object (1 to 100 entries), **required** | 1 to 100 products. Each succeeds or fails on its own. |
+
+**Product you send**
+
+| Field | Meaning |
+| --- | --- |
+| `sku`<br />text (up to 63 characters), **required** | Your own code for the product. It is how Waysdrop finds it again, so never change it. |
+| `name`<br />text (up to 127 characters) | Needed for a new product. |
+| `description`<br />text (up to 2047 characters) | Plain text. |
+| `price`<br />object | The price of one. Needed for a new product. |
+| `images`<br />list of URL (1 to 10 entries) | 1 to 10 https picture addresses, the main one first. The host must be one Waysdrop has allowed for you. |
+| `category`<br />list of text (1 to 3 entries) | Widest first. |
+| `weightGrams`<br />whole number (1 to 500000) | Weight of one, in grams. Delivery prices use it. Needed for a new product. |
+| `attributes`<br />list of object (0 to 30 entries) | Your own extra fields, to show and to filter by. |
+| `options`<br />list of object (1 to 3 entries) | What a buyer chooses. Send it together with `variants`. |
+| `options[].name`<br />text (up to 40 characters), **required** | Such as `Size`. |
+| `options[].values`<br />list of text (1 to 100 entries), **required** | Such as `M` and `L`. New values are added. |
+| `variants`<br />list of object (1 to 100 entries) | What can be bought. Variants you leave out stay as they are. |
+| `status`<br />`PUBLISHED`, `UNPUBLISHED` | `UNPUBLISHED` takes it off sale, `PUBLISHED` puts it back. |
+
+**Price you send**
+
+| Field | Meaning |
+| --- | --- |
+| `amountMinor`<br />text, **required** | Whole minor units above 0, as text. At most two decimals of the currency (`PRICE_TOO_PRECISE`). |
+| `currency`<br />text, **required** | The store's own currency (`CURRENCY_MISMATCH` otherwise). |
+
+**Variant you send**
+
+| Field | Meaning |
+| --- | --- |
+| `sku`<br />text (up to 63 characters) | Your own code for this variant. Different for every variant of the product. |
+| `options`<br />object, **required** | One value for each option of the product, such as `{ "Size": "M" }`. |
+| `price`<br />object | This variant's own price. Left out, a new variant takes the product's price. |
+| `image`<br />URL (up to 2048 characters) | https, and one of the product's `images` (`VARIANT_IMAGE` otherwise). |
+
+**Product result**
+
+| Field | Meaning |
+| --- | --- |
+| `index`<br />whole number | The product's place in your request, from 0. |
+| `sku`<br />text | The SKU you sent. |
+| `status`<br />`CREATED`, `UPDATED`, `UNCHANGED`, `FAILED` | `CREATED`, `UPDATED`, `UNCHANGED`, or `FAILED` (see `error`; some of its fields may be saved already). |
+| `productId`<br />UUID or null | The product at the main store, or at `branchId` when you sent one. null when it failed before it existed. |
+| `imagesPending`<br />true or false | Pictures are still being copied; send the product again later to set a variant's picture. |
+| `error`<br />object or null | null unless `status` is `FAILED`. |
+
+</Accordion>
+
+**The rules:**
+
+- **A new product** needs `name`, `price`, `images`, `category` and `weightGrams`.
+- **An existing product** keeps every field you leave out. Send only what changed.
+- **Nothing is ever deleted.** A product or variant you leave out stays. To take a product off sale, send `"status": "UNPUBLISHED"`.
+- **Stock is separate.** New products start at 0, so nobody can buy them until you [set stock](#set-stock).
+- **Option names cannot change here.** You can add a new Size, but renaming "Size" is done in the store (`OPTION_TYPES_CHANGED`).
+- **Names and categories** are saved with a capital on each word.
+
+**Pictures** must be on a host Waysdrop has allowed for you: ask your Waysdrop contact to add yours before you start (`IMAGE_HOST_NOT_ALLOWED` until then). They are copied in the background, and `imagesPending: true` means that is still going on. A variant's own `image` must also be in `images`, and it is set when you send the product again after the copy.
+
+**Branches.** Each branch has its own copies. Without `branchId`, you fill the main store. To sell a product at a branch, send it again with that `branchId`, and keep the `productId` you get back.
+
+### Product results
+
+As with stock, the call answers `200` and each product has its own `status`: `CREATED`, `UPDATED`, `UNCHANGED` or `FAILED`. When one fails, some of its fields may be saved already. Fix it and send the whole product again.
+
+| Code | Meaning |
+| --- | --- |
+| `FIELDS_REQUIRED` | A new product needs name, price, images, category and weightGrams. |
+| `PRICE_REQUIRED` | A new variant needs a price (its own, or the product's). |
+| `PRICE_TOO_PRECISE` | More than two decimals of the currency. |
+| `CURRENCY_MISMATCH` | Prices must be in the store's own currency. |
+| `ATTRIBUTES_INVALID` | An attribute key or value is not accepted. |
+| `OPTIONS_AND_VARIANTS` | options and variants must be sent together and agree. |
+| `OPTION_TYPES_CHANGED` | The option names (Size, Colour) can only be changed in the store. |
+| `VARIANT_OPTIONS` | A variant does not name one value of every option. |
+| `VARIANT_SKU_REPEATED` | Two variants have the same SKU. |
+| `VARIANT_IMAGE` | A variant's image is not one of the product's images. |
+| `IMAGE_HOST_NOT_ALLOWED` | The picture's host is not Waysdrop's and not one Waysdrop allowed for you. |
+| `IMAGE_REFUSED` | The picture cannot be used. |
+| `SKU_OF_DELETED_PRODUCT` | The SKU belongs to a deleted product. |
+| `DUPLICATE_ROW` | The same SKU is in this request twice. |
+| `TRY_AGAIN` | A short conflict with another change: send this product again. |
+| `REFUSED` | Another rule of the store's product form. `message` says which. |
+
+New codes can appear: treat one you do not know as a general failure and show its message.
+
+## A good daily routine
+
+1. Send new and changed products.
+2. Read stock and keep each `available`.
+3. When you sell something elsewhere, send the new count with `expected`.
+4. Follow [`inventory.updated`](/storefront/events#catalogue-events) to hear about sales on Waysdrop.
+5. Once a day, read all stock again and compare. It repairs anything you missed.

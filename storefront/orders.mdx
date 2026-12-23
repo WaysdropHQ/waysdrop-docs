@@ -1,0 +1,711 @@
+---
+title: "Quote and place an order"
+description: "Price the bag, show the total, and place the order exactly once"
+---
+
+Placing an order takes two calls. The **quote** tells you the price. The **order** says "the shopper agreed to that price". If the price has moved in between, Waysdrop refuses the order instead of charging a different amount.
+
+## 1. Quote the bag
+
+`POST /api/stores/{storeId}/quote`. It writes nothing and holds no stock, so call it whenever the bag, the address or the speed changes.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/quote" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "items": [{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 1 }],
+    "delivery": { "method": "DELIVERY", "address": { "address": "1 Example Road, Ikeja, Lagos" }, "speed": "STANDARD" }
+  }'
+```
+
+```typescript Node.js
+const items = [{ variantId, quantity: 1 }];
+const delivery = {
+    method: "DELIVERY",
+    address: { address: "1 Example Road, Ikeja, Lagos" },
+    speed: "STANDARD",
+} as const;
+const quote = await sf.orders.quote(storeId, { items, delivery }, { shopperToken });
+if (quote.orderable) {
+    console.log("Total", parseMinorUnits(quote.totals.total), quote.currency);
+}
+```
+
+```python Python
+items = [{"variantId": variant_id, "quantity": 1}]
+delivery = {
+    "method": "DELIVERY",
+    "address": {"address": "1 Example Road, Ikeja, Lagos"},
+    "speed": "STANDARD",
+}
+quote = sf.orders.quote(
+    store_id, {"items": items, "delivery": delivery}, shopper_token=shopper_token
+)
+if quote["orderable"]:
+    print("Total", parse_minor_units(quote["totals"]["total"]), quote["currency"])
+```
+
+```go Go
+shopper := waysdrop.StorefrontCallOptions{ShopperToken: shopperToken}
+items := []waysdrop.StorefrontBagItem{waysdrop.BagItemVariant(variantID, 1)}
+delivery := waysdrop.StorefrontDeliveryNow{
+    Address: &waysdrop.StorefrontAddressInput{Address: "1 Example Road, Ikeja, Lagos"},
+    Speed:   waysdrop.StorefrontImmediateStandard,
+}
+quote, err := sf.Orders.Quote(storeID, waysdrop.StorefrontQuoteRequest{Items: items, Delivery: delivery}, shopper)
+if err != nil {
+    return err
+}
+if quote.Orderable {
+    fmt.Println("Total", quote.Totals.Total.AmountMinor, quote.Currency)
+}
+```
+
+```php PHP
+$items = [['variantId' => $variantId, 'quantity' => 1]];
+$delivery = [
+    'method' => 'DELIVERY',
+    'address' => ['address' => '1 Example Road, Ikeja, Lagos'],
+    'speed' => 'STANDARD',
+];
+$quote = $sf->orders->quote($storeId, ['items' => $items, 'delivery' => $delivery], $shopperToken);
+if ($quote['orderable']) {
+    echo 'Total ', $quote['totals']['total']['amountMinor'], ' ', $quote['currency'];
+}
+```
+
+```rust Rust
+let items = vec![StorefrontBagItem::variant(&variant_id, 1)];
+let delivery = StorefrontDelivery::Now(StorefrontDeliveryNow {
+    address: Some(StorefrontAddressInput {
+        address: Some("1 Example Road, Ikeja, Lagos".into()),
+        ..Default::default()
+    }),
+    speed: Some(StorefrontDeliverySpeed::Standard),
+    notes: None,
+});
+let request = StorefrontQuoteRequest {
+    items: items.clone(),
+    codes: None,
+    delivery: Some(delivery.clone()),
+};
+let quote = sf.orders().quote(&store_id, &request, Some(&shopper_token)).await?;
+if quote.orderable {
+    println!("Total {} {}", quote.totals.total.amount_minor, quote.currency);
+}
+```
+
+```dart Dart
+final items = [StorefrontBagItem.variant(variantId, quantity: 1)];
+const delivery = StorefrontDeliveryNow(
+  address: StorefrontAddressInput(address: '1 Example Road, Ikeja, Lagos'),
+  speed: StorefrontDeliverySpeed.standard,
+);
+final quote = await sf.orders.quote(
+  storeId,
+  StorefrontQuoteRequest(items: items, delivery: delivery),
+  shopperToken: shopperToken,
+);
+if (quote.orderable) {
+  print('Total ${quote.totals.total.amountMinor} ${quote.currency}');
+}
+```
+
+</CodeGroup>
+
+{/* contract: quoteStorefrontBag */}
+```json
+{
+    "success": true,
+    "message": "Bag priced",
+    "data": {
+        "currency": "NGN",
+        "orderable": true,
+        "shipments": [
+            {
+                "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+                "name": "Example Store",
+                "method": "DELIVERY",
+                "status": "PRICED",
+                "fee": { "amountMinor": "250000", "currency": "NGN" },
+                "feeBeforeDiscount": { "amountMinor": "250000", "currency": "NGN" },
+                "serviceFee": { "amountMinor": "50000", "currency": "NGN" },
+                "total": { "amountMinor": "1550000", "currency": "NGN" },
+                "distanceKm": 8.4,
+                "etaSeconds": 5400,
+                "opening": {
+                    "isOpenNow": true,
+                    "opensAt": null,
+                    "opensLabel": null,
+                    "closedUntil": null,
+                    "closedUntilLabel": null
+                },
+                "pickup": {
+                    "available": true,
+                    "location": {
+                        "addressLine1": "1 Example Road",
+                        "area": "Ikeja",
+                        "landmark": null,
+                        "countryCode": "NG",
+                        "lat": 6.6018,
+                        "lon": 3.3515
+                    }
+                },
+                "payOnDelivery": { "available": false, "reason": "STORE_OFF", "collect": null },
+                "issues": [],
+                "lines": [
+                    {
+                        "item": 0,
+                        "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                        "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+                        "name": "Cotton Boxers",
+                        "quantity": 1,
+                        "unitPrice": { "amountMinor": "1250000", "currency": "NGN" },
+                        "gross": { "amountMinor": "1250000", "currency": "NGN" },
+                        "discount": { "amountMinor": "0", "currency": "NGN" },
+                        "net": { "amountMinor": "1250000", "currency": "NGN" },
+                        "priceSource": "LIST",
+                        "priceOfferId": null,
+                        "giftOfferId": null,
+                        "issue": null
+                    }
+                ]
+            }
+        ],
+        "offers": [],
+        "refusedCodes": [],
+        "progress": [],
+        "deliveryChoices": [
+            {
+                "speed": "PRIORITY",
+                "available": true,
+                "needs": [],
+                "fee": { "amountMinor": "400000", "currency": "NGN" },
+                "total": { "amountMinor": "1700000", "currency": "NGN" }
+            },
+            {
+                "speed": "STANDARD",
+                "available": true,
+                "needs": [],
+                "fee": { "amountMinor": "250000", "currency": "NGN" },
+                "total": { "amountMinor": "1550000", "currency": "NGN" }
+            },
+            {
+                "speed": "SCHEDULED",
+                "available": false,
+                "needs": ["date", "slot"],
+                "fee": null,
+                "total": null
+            }
+        ],
+        "totals": {
+            "items": { "amountMinor": "1250000", "currency": "NGN" },
+            "discount": { "amountMinor": "0", "currency": "NGN" },
+            "delivery": { "amountMinor": "250000", "currency": "NGN" },
+            "serviceFee": { "amountMinor": "50000", "currency": "NGN" },
+            "total": { "amountMinor": "1550000", "currency": "NGN" },
+            "dueNow": { "amountMinor": "1550000", "currency": "NGN" },
+            "dueOnDelivery": { "amountMinor": "0", "currency": "NGN" }
+        },
+        "expectedTotalMinor": "1550000"
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Quote request**
+
+| Field | Meaning |
+| --- | --- |
+| `items`<br />list of object (1 to 20 entries), **required** | 1 to 20 items. |
+| `codes`<br />list of text (0 to 5 entries) | Discount codes the shopper typed, at most 5. A code that does not work never fails the quote: see `refusedCodes`. |
+| `delivery`<br />object | Leave it out to price the items only. |
+
+**Item**
+
+| Field | Meaning |
+| --- | --- |
+| `variantId`<br />UUID | The variant, when the product has variants. |
+| `productId`<br />UUID | The product, only when it has no variants. |
+| `quantity`<br />whole number (1 to 999), **required** | 1 to 999. |
+| `options`<br />list of object (0 to 20 entries) | Add-ons of the product (not its size or colour). |
+| `options[].optionId`<br />UUID, **required** | The add-on group. |
+| `options[].itemIds`<br />list of UUID (0 to 20 entries), **required** | What was picked in that group. |
+| `priceOfferId`<br />UUID | Buy at the price agreed on this offer (`StorefrontPriceOffer.canOrder`). Needs the shopper's token, and the variant, options and quantity of the offer. Never falls back to the full price. |
+
+**Delivery**
+
+| Field | Meaning |
+| --- | --- |
+| `method`<br />`DELIVERY`, `PICKUP`, **required** | `DELIVERY` to an address, or `PICKUP` at the store or branch. |
+| `address`<br />object | DELIVERY only. A quote without it prices the items but not the delivery; an order needs it. |
+| `branchId`<br />UUID | PICKUP only. Every item must be sold by it (`PICKUP_BRANCH_MISMATCH`). |
+| `speed`<br />`PRIORITY`, `STANDARD`, `SCHEDULED` | DELIVERY only. The quote's `deliveryChoices` shows which speeds this bag can have, and their prices. |
+| `date`<br />text | SCHEDULED only. |
+| `slot`<br />text (up to 32 characters) | SCHEDULED only. At least one hour, in the store's time zone. |
+| `notes`<br />text (up to 500 characters) | For the courier. At most 500 characters. |
+
+**Delivery.address**
+
+| Field | Meaning |
+| --- | --- |
+| `label`<br />text (up to 100 characters) | A name for the place, such as `Home`. |
+| `address`<br />text (up to 500 characters) | The address as the shopper typed it, city included. At most 500 characters. |
+| `floor`<br />text (up to 100 characters) | Floor, flat or door. |
+| `contactName`<br />text (up to 120 characters) | Who receives it. Left out: the shopper. |
+| `contactPhone`<br />text | With its country code. |
+| `contactEmail`<br />text | The receiver's email. |
+| `additionalNote`<br />text (up to 500 characters) | Anything that helps the courier find the door. |
+| `lat`<br />number | Latitude. Send it together with `lon`. |
+| `lon`<br />number | Longitude. Send it together with `lat`. |
+| `googlePlaceId`<br />text | From Google's address search, when your page uses it. |
+| `pinSource`<br />`CONFIRMED_PIN`, `GPS`, `PLACE`, `GEOCODE` | How you got the pin. `CONFIRMED_PIN`: the shopper placed it on a map; it is never moved. `GPS` or `GEOCODE`: from a phone or an address search; more than 5 km from the written address is `422 ADDRESS_PIN_MISMATCH`. `PLACE`: from Google's address search, with `googlePlaceId`. |
+| `gpsAccuracyM`<br />whole number (0 to 5000) | With a pin from a phone's GPS: how exact it is, in metres. |
+| `gpsFixAt`<br />date-time | With a pin from a phone's GPS: when it was taken. |
+
+</Accordion>
+
+<Accordion title="Every field of the answer">
+
+**Quote**
+
+| Field | Meaning |
+| --- | --- |
+| `currency`<br />text | The currency of every amount in this quote. Send it back with the order. |
+| `orderable`<br />true or false | Everything can be ordered as quoted (every shipment PRICED, no issues). |
+| `shipments`<br />list of object | One for each store or branch that sells some of the items. |
+| `offers`<br />list of object | Offers and codes applied. |
+| `offers[].id`<br />text or null | The offer's id, as in the list of offers. |
+| `offers[].name`<br />text or null | The offer's name. null when it has none. |
+| `offers[].code`<br />text or null | The code the shopper typed. null for an offer that applied by itself. |
+| `offers[].mechanic`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works: the same values as `kind` in the list of offers. |
+| `offers[].saving`<br />money | What it takes off. |
+| `refusedCodes`<br />list of object | Codes you sent that take nothing off, and why. |
+| `refusedCodes[].code`<br />text | The code as you sent it. |
+| `refusedCodes[].reasonCode`<br />text | Why a code in `codes` did not apply. New values can appear. |
+| `refusedCodes[].reason`<br />text | In plain words. You can show it to the shopper. |
+| `progress`<br />list of object | The next step towards each offer, free delivery included. |
+| `progress[].offerId`<br />text | The offer. |
+| `progress[].mechanic`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works: the same values as `kind` in the list of offers. |
+| `progress[].text`<br />text | Ready to show to the shopper. |
+| `progress[].moreUnits`<br />whole number or null | How many more to add. null when it counts money. |
+| `progress[].moreAmount`<br />money or null | How much more to spend. null when it counts units. |
+| `progress[].progressBps`<br />whole number | For a progress bar: 0 to 10000, where 10000 is full. |
+| `deliveryChoices`<br />list of object | Each delivery speed priced for this bag; empty without a delivery address. |
+| `totals`<br />object | The whole bag. |
+| `totals.items`<br />money | The items, before offers and codes. |
+| `totals.discount`<br />money | What offers and codes take off. |
+| `totals.delivery`<br />money | All delivery fees. |
+| `totals.serviceFee`<br />money | Waysdrop's service fee. |
+| `totals.total`<br />money | What the shopper pays in all. |
+| `totals.dueNow`<br />money | To pay now, on the payment page. |
+| `totals.dueOnDelivery`<br />money | To pay at the door. |
+| `expectedTotalMinor`<br />text | Send it back as `expectedTotalMinor` (with `currency`) to order at this price. |
+
+**Shipment**
+
+| Field | Meaning |
+| --- | --- |
+| `branchId`<br />UUID | The store, or the branch that sells these items. Each shipment becomes its own order. |
+| `name`<br />text | The store's or branch's name. |
+| `method`<br />`DELIVERY`, `PICKUP` | What you asked for. |
+| `status`<br />`PRICED`, `NEEDS_ADDRESS`, `BLOCKED` | `PRICED`: ready to order. `NEEDS_ADDRESS`: send `delivery.address`. `BLOCKED`: see `issues` and each line's `issue`. |
+| `fee`<br />money | The delivery fee, after offers. |
+| `feeBeforeDiscount`<br />money | The delivery fee before offers. Show it struck through when it is higher than `fee`. |
+| `serviceFee`<br />money | Waysdrop's service fee for this shipment. |
+| `total`<br />money | What this shipment costs in all. |
+| `distanceKm`<br />number or null | null when there is no route to measure, such as a pickup. |
+| `etaSeconds`<br />whole number or null | Estimated travel time in seconds, not a promised arrival. null when not known. |
+| `opening`<br />object | While the seller is closed, the order is placed and goes to it at `opensAt`. |
+| `opening.isOpenNow`<br />true or false or null | null when the seller set no hours. |
+| `opening.opensAt`<br />date-time or null | null while it is open. |
+| `opening.opensLabel`<br />text or null | The same in the seller's time, ready to show. |
+| `opening.closedUntil`<br />date-time or null | During a holiday the seller planned, when it is back. A seller on holiday takes no orders. |
+| `opening.closedUntilLabel`<br />text or null | The same in the seller's time, for display, e.g. "Sun 27 Dec, 8:00 AM". |
+| `pickup`<br />object | Whether these items can be collected instead, and where. |
+| `pickup.available`<br />true or false | true: `PICKUP` works, with this shipment's `branchId`. |
+| `pickup.location`<br />object or null | Where to collect. null when it cannot be collected. |
+| `payOnDelivery`<br />object | Whether the shopper can pay at the door. |
+| `payOnDelivery.available`<br />true or false | false: see `reason`. |
+| `payOnDelivery.reason`<br />text or null | Why the shopper cannot pay at the door. `STORE_OFF`: the store does not offer it. `PICKUP`: the order is collected. `OVER_LIMIT` and `UNDER_MINIMUM`: the amount is too high or too low. `BUYER_BLOCKED`: not available to this shopper. `NOTHING_TO_COLLECT`: nothing is left to pay. `PHONE_REQUIRED`: the delivery address needs a contact phone. `UNAVAILABLE`: not right now. |
+| `payOnDelivery.collect`<br />money or null | What the door would collect. |
+| `issues`<br />list of object | What is wrong with the whole shipment. Problems of one item are on its line. |
+| `issues[].code`<br />`INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE`, `DELIVERY_BLOCKED`, `PICKUP_UNAVAILABLE`, `INVALID_OPTIONS`, `PRICE_OFFER_UNAVAILABLE` | Why a line or shipment cannot be bought as quoted. `INSUFFICIENT_STOCK`: fewer are left (see `available`). `PRODUCT_UNAVAILABLE`: no longer on sale. `STORE_UNAVAILABLE`: the seller takes no orders now. `DELIVERY_BLOCKED`: it cannot be delivered to this address. `PICKUP_UNAVAILABLE`: it cannot be collected. `INVALID_OPTIONS`: the add-ons are not right for the product. `PRICE_OFFER_UNAVAILABLE`: the agreed price cannot be used (see `reason`). New values can appear. |
+| `issues[].message`<br />text | In plain words. You can show it to the shopper. |
+| `lines`<br />list of object | The items in this shipment, free gifts included. |
+
+**Line**
+
+| Field | Meaning |
+| --- | --- |
+| `item`<br />whole number or null | The item's place in your request; null for a gift an offer added. |
+| `productId`<br />UUID | The product. |
+| `variantId`<br />UUID or null | null for a product without variants. |
+| `name`<br />text | The product's name. |
+| `quantity`<br />whole number | How many. |
+| `unitPrice`<br />money | The price of one, before the offers and codes counted in `discount`. A flash deal has already lowered it. |
+| `gross`<br />money | `unitPrice` times `quantity`. |
+| `discount`<br />money | What offers and codes take off this line. |
+| `net`<br />money | What the shopper pays for this line: `gross` minus `discount`. |
+| `priceSource`<br />`LIST`, `OFFER`, `PRICE_OFFER` | What set a line's price: the store's price, a promotion (deal, offer or gift), or a price offer the shopper agreed. |
+| `priceOfferId`<br />UUID or null | The price offer this line is sold at; null unless `priceSource` is `PRICE_OFFER`. |
+| `giftOfferId`<br />UUID or null | The offer that added this free gift. null for a normal line. |
+| `issue`<br />object or null | Why this line cannot be bought now. null when it can. |
+| `issue.code`<br />`INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE`, `DELIVERY_BLOCKED`, `PICKUP_UNAVAILABLE`, `INVALID_OPTIONS`, `PRICE_OFFER_UNAVAILABLE` | Why a line or shipment cannot be bought as quoted. `INSUFFICIENT_STOCK`: fewer are left (see `available`). `PRODUCT_UNAVAILABLE`: no longer on sale. `STORE_UNAVAILABLE`: the seller takes no orders now. `DELIVERY_BLOCKED`: it cannot be delivered to this address. `PICKUP_UNAVAILABLE`: it cannot be collected. `INVALID_OPTIONS`: the add-ons are not right for the product. `PRICE_OFFER_UNAVAILABLE`: the agreed price cannot be used (see `reason`). New values can appear. |
+| `issue.message`<br />text | In plain words. You can show it to the shopper. |
+| `issue.available`<br />whole number or null | How many can be bought, on `INSUFFICIENT_STOCK`. null otherwise. |
+| `issue.reason`<br />`EXPIRED`, `QUANTITY_CHANGED`, `PRODUCT_CHANGED`, `CURRENCY`, `IN_USE` | On `PRICE_OFFER_UNAVAILABLE`, what is wrong with the price offer. |
+
+**Pickup place**
+
+| Field | Meaning |
+| --- | --- |
+| `addressLine1`<br />text | Street and number. |
+| `area`<br />text or null | City or local area. |
+| `landmark`<br />text or null | Something nearby that helps to find it. |
+| `countryCode`<br />text or null | Two letters, such as `NG`. |
+| `lat`<br />number or null | Latitude. |
+| `lon`<br />number or null | Longitude. |
+
+**Delivery choice**
+
+| Field | Meaning |
+| --- | --- |
+| `speed`<br />`PRIORITY`, `STANDARD`, `SCHEDULED` | Send it as `delivery.speed`. |
+| `available`<br />true or false | false when not offered for this bag, or SCHEDULED without a date and slot. |
+| `needs`<br />list of `date`, `slot` | What to send with it first: `date`, `slot` or both. |
+| `fee`<br />money or null | The delivery fee with this speed. null when it is not available. |
+| `total`<br />money or null | The whole bag with this speed. |
+
+</Accordion>
+
+### How to read a quote
+
+1. **`orderable`** is the one field to check. `true`: show the total and the Pay button. `false`: something needs fixing first.
+2. **`totals.total`** is what the shopper pays. Show it. `dueNow` is paid online; `dueOnDelivery` is paid at the door.
+3. **`expectedTotalMinor`** and **`currency`** go back with the order. Keep them.
+4. **`refusedCodes`** says why a discount code did nothing. Show `reason`.
+5. **`progress`** is ready-made text such as how much more to spend for free delivery.
+
+### When `orderable` is false
+
+Look at each shipment's `status`:
+
+| `status` | Meaning | What to do |
+| --- | --- | --- |
+| `PRICED` | Nothing wrong with this shipment | Nothing |
+| `NEEDS_ADDRESS` | You sent no address yet. The items are priced, the delivery is not | Ask for the address and quote again |
+| `BLOCKED` | Something cannot be bought | Read the shipment's `issues` and each line's `issue` |
+
+An `issue` has a `code`, a `message` you can show, and `available` when there is less stock than asked for.
+
+| `code` | Meaning | What to do |
+| --- | --- | --- |
+| `INSUFFICIENT_STOCK` | Fewer are left than asked for | Offer to change the quantity to `available` |
+| `PRODUCT_UNAVAILABLE` | No longer on sale | Take it out of the bag |
+| `STORE_UNAVAILABLE` | The seller takes no orders now | Say so. `opening.closedUntil` says when a holiday ends |
+| `DELIVERY_BLOCKED` | It cannot be delivered to this address | Ask for another address, or offer pickup |
+| `PICKUP_UNAVAILABLE` | It cannot be collected | Offer delivery |
+| `INVALID_OPTIONS` | The add-ons do not fit the product | Send the product to the Waysdrop app, or take it out |
+| `PRICE_OFFER_UNAVAILABLE` | The agreed price cannot be used | See [Price offers](/storefront/price-offers#buy-at-the-agreed-price) |
+
+### Delivery
+
+| Field | When | Notes |
+| --- | --- | --- |
+| `method` | Always | `DELIVERY` or `PICKUP` |
+| `address` | `DELIVERY` | Send `address` text, or `lat` and `lon`, or `googlePlaceId`. The courier calls the shopper unless you send a `contactName` and `contactPhone` |
+| `speed` | `DELIVERY` | `PRIORITY`, `STANDARD` or `SCHEDULED`. `deliveryChoices` prices each one for this bag |
+| `date`, `slot` | `SCHEDULED` only | `"date": "2026-12-12"`, `"slot": "10:00 - 12:00"`: at least one hour, in the store's time zone |
+| `branchId` | `PICKUP` only | The `branchId` of the shipment, where `pickup.available` is `true` |
+
+A pickup looks like this:
+
+{/* contract: StorefrontQuoteRequest */}
+```json
+{
+    "items": [{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 1 }],
+    "delivery": { "method": "PICKUP", "branchId": "0193b2f4-0000-7000-8000-00000000b001" }
+}
+```
+
+An item can be collected only where it is sold. Another branch is `422 PICKUP_BRANCH_MISMATCH`, and `details.soldBy` names the right ones.
+
+### One bag, several orders
+
+When two branches sell the items, the quote has two `shipments`, and placing it makes **two orders**: one for each branch, each with its own delivery. The shopper still pays once. Save every `orderId`.
+
+### With or without a shopper token
+
+A quote works without a token, so you can show prices before sign-in. **Quote again after sign-in.** With the token, offers for past buyers and agreed [price offers](/storefront/price-offers) are included, so the total can change.
+
+### Discount codes
+
+Send up to 5 `codes`. Only offers and codes **your store pays for** work on your website. A Waysdrop code comes back in `refusedCodes` with `STORE_FUNDED_ONLY`: it works only in the Waysdrop app.
+
+| Code | Meaning |
+| --- | --- |
+| `UNKNOWN_CODE` | There is no such code. |
+| `NOT_FOR_THESE_STORES` | The code is for another store. |
+| `NOT_FOR_THESE_ITEMS` | The code does not cover these items. |
+| `NOT_ELIGIBLE` | This shopper or bag does not meet its conditions, or it has expired. `reason` says which. |
+| `MISCONFIGURED` | The code is set up wrongly. Check it in the store. |
+| `ONE_PLATFORM_CODE` | Only one Waysdrop code can be used at a time. |
+| `ONE_STORE_CODE_PER_STORE` | Only one code of a store can be used at a time. |
+| `USED_UP` | The code was used as often as it may be. |
+| `OWN_STORE` | The shopper owns or works for the store. |
+| `STORE_FUNDED_ONLY` | A Waysdrop-funded code: it works only in the Waysdrop app, never on your site. |
+| `NOT_APPLIED` | Valid, but it changes nothing in this bag. |
+
+New codes can appear: treat one you do not know as a general failure and show its message.
+
+## 2. Place the order
+
+`POST /api/stores/{storeId}/orders`. It needs a shopper token from a **phone** sign-in and an `Idempotency-Key`.
+
+Before you call, save a checkout in your own database: the bag, the quote and a new key. If your server stops halfway, you can then send the same order again and still get only one.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
+  -H "Idempotency-Key: checkout-8812-1" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "items": [{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 1 }],
+    "delivery": { "method": "DELIVERY", "address": { "address": "1 Example Road, Ikeja, Lagos" }, "speed": "STANDARD" },
+    "expectedTotalMinor": "1550000",
+    "currency": "NGN",
+    "returnUrl": "https://shop.example/checkout/done?checkout=8812",
+    "cancelUrl": "https://shop.example/bag"
+  }'
+```
+
+```typescript Node.js
+try {
+    const placed = await sf.orders.create(
+        storeId,
+        {
+            items,
+            delivery,
+            expectedTotalMinor: quote.expectedTotalMinor,
+            currency: quote.currency,
+            returnUrl: "https://shop.example/checkout/done?checkout=8812",
+            cancelUrl: "https://shop.example/bag",
+        },
+        { shopperToken, idempotencyKey: checkoutKey }, // saved with checkout 8812
+    );
+    // save placed.orders[].orderId with checkout 8812, then redirect to placed.paymentUrl
+} catch (err) {
+    if (isWaysdropError(err, "TOTAL_CHANGED")) {
+        // nothing was placed: quote again, show the new total, ask the shopper to confirm
+    } else {
+        throw err;
+    }
+}
+```
+
+```python Python
+try:
+    placed = sf.orders.create(
+        store_id,
+        {
+            "items": items,
+            "delivery": delivery,
+            "expectedTotalMinor": quote["expectedTotalMinor"],
+            "currency": quote["currency"],
+            "returnUrl": "https://shop.example/checkout/done?checkout=8812",
+            "cancelUrl": "https://shop.example/bag",
+        },
+        shopper_token=shopper_token,
+        idempotency_key=checkout_key,  # saved with checkout 8812
+    )
+    # save each placed["orders"][i]["orderId"], then redirect to placed["paymentUrl"]
+except Exception as err:
+    if is_waysdrop_error(err, "TOTAL_CHANGED"):
+        pass  # nothing was placed: quote again, show the new total, ask the shopper to confirm
+    else:
+        raise
+```
+
+```go Go
+placed, err := sf.Orders.Create(storeID, waysdrop.StorefrontCreateOrderRequest{
+    Items:              items,
+    Delivery:           delivery,
+    ExpectedTotalMinor: quote.ExpectedTotalMinor,
+    Currency:           quote.Currency,
+    ReturnURL:          "https://shop.example/checkout/done?checkout=8812",
+    CancelURL:          "https://shop.example/bag",
+}, waysdrop.StorefrontCallOptions{
+    ShopperToken:   shopperToken,
+    IdempotencyKey: checkoutKey, // saved with checkout 8812
+})
+if waysdrop.IsCode(err, "TOTAL_CHANGED") {
+    // nothing was placed: quote again, show the new total, ask the shopper to confirm
+} else if err != nil {
+    return err
+}
+// save each placed.Orders[i].OrderID, then redirect to *placed.PaymentURL
+```
+
+```php PHP
+try {
+    $placed = $sf->orders->create($storeId, [
+        'items' => $items,
+        'delivery' => $delivery,
+        'expectedTotalMinor' => $quote['expectedTotalMinor'],
+        'currency' => $quote['currency'],
+        'returnUrl' => 'https://shop.example/checkout/done?checkout=8812',
+        'cancelUrl' => 'https://shop.example/bag',
+    ], $shopperToken, $checkoutKey); // the key is saved with checkout 8812
+    // save each $placed['orders'][i]['orderId'], then redirect to $placed['paymentUrl']
+} catch (WaysdropException $e) {
+    if ($e->apiCode() !== 'TOTAL_CHANGED') {
+        throw $e;
+    }
+    // nothing was placed: quote again, show the new total, ask the shopper to confirm
+}
+```
+
+```rust Rust
+let request = StorefrontCreateOrderRequest {
+    items,
+    codes: None,
+    delivery,
+    expected_total_minor: quote.expected_total_minor,
+    currency: quote.currency,
+    pay_on_delivery: None,
+    return_url: "https://shop.example/checkout/done?checkout=8812".into(),
+    cancel_url: "https://shop.example/bag".into(),
+};
+// checkout_key is saved with checkout 8812
+match sf.orders().create(&store_id, &request, &shopper_token, &checkout_key).await {
+    Ok(placed) => {
+        // save each placed.orders[i].order_id, then redirect to placed.payment_url
+    }
+    Err(err) if err.code() == Some("TOTAL_CHANGED") => {
+        // nothing was placed: quote again, show the new total, ask the shopper to confirm
+    }
+    Err(err) => return Err(err),
+}
+```
+
+```dart Dart
+try {
+  final placed = await sf.orders.create(
+    storeId,
+    StorefrontCreateOrderRequest(
+      items: items,
+      delivery: delivery,
+      expectedTotalMinor: quote.expectedTotalMinor,
+      currency: quote.currency,
+      returnUrl: 'https://shop.example/checkout/done?checkout=8812',
+      cancelUrl: 'https://shop.example/bag',
+    ),
+    shopperToken: shopperToken,
+    idempotencyKey: checkoutKey, // saved with checkout 8812
+  );
+  // save each placed.orders[i].orderId, then redirect to placed.paymentUrl
+} on WaysdropException catch (e) {
+  if (e.code != 'TOTAL_CHANGED') rethrow;
+  // nothing was placed: quote again, show the new total, ask the shopper to confirm
+}
+```
+
+</CodeGroup>
+
+{/* contract: createStorefrontOrder */}
+```json
+{
+    "success": true,
+    "message": "Order placed",
+    "data": {
+        "orders": [
+            {
+                "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+                "orderNumber": "ORD-100045",
+                "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+                "status": "PENDING_PAYMENT",
+                "total": { "amountMinor": "1550000", "currency": "NGN" }
+            }
+        ],
+        "total": { "amountMinor": "1550000", "currency": "NGN" },
+        "dueNow": { "amountMinor": "1550000", "currency": "NGN" },
+        "dueOnDelivery": { "amountMinor": "0", "currency": "NGN" },
+        "paymentUrl": "https://pay.example/c/abc123",
+        "cancelUrlUsed": true,
+        "payBefore": "2026-12-10T10:30:00.000Z"
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Order request**
+
+| Field | Meaning |
+| --- | --- |
+| `items`<br />list of object (1 to 20 entries), **required** | The same items as in the quote. |
+| `codes`<br />list of text (0 to 5 entries) | The same codes as in the quote. |
+| `delivery`<br />object, **required** | The same delivery as in the quote. |
+| `expectedTotalMinor`<br />text, **required** | The quote's `expectedTotalMinor`. |
+| `currency`<br />text, **required** | The quote's `currency`. |
+| `payOnDelivery`<br />true or false | true: pay at the door. Only when every shipment of the quote has `payOnDelivery.available: true`. |
+| `returnUrl`<br />text (up to 2000 characters), **required** | https, on an allowed origin of your public key. Gets `?ref=`. |
+| `cancelUrl`<br />text (up to 2000 characters), **required** | Where a shopper who cancels the payment goes. The same rules as `returnUrl`. |
+
+**Order answer**
+
+| Field | Meaning |
+| --- | --- |
+| `orders`<br />list of object | One per seller (the store, or each branch that sells some of the items), paid together. |
+| `orders[].orderId`<br />UUID | Save every one with your own checkout. |
+| `orders[].orderNumber`<br />text | The number to show people. |
+| `orders[].branchId`<br />UUID | The store or branch that sells it. |
+| `orders[].status`<br />`PENDING_PAYMENT`, `PENDING`, `CONFIRMED`, `PROCESSING`, `COMPLETED`, `DECLINED`, `CANCELLED` | `PENDING_PAYMENT`: placed, not paid. `PENDING`: waiting for the store to accept. `CONFIRMED`: accepted. `PROCESSING`: a courier took the delivery. `COMPLETED`: delivered or collected. `DECLINED`: the store said no. `CANCELLED`: ended before the handover. Handle unknown values. |
+| `orders[].total`<br />money | What this order costs. |
+| `total`<br />money | All orders together. |
+| `dueNow`<br />money | To pay now, on the payment page. |
+| `dueOnDelivery`<br />money | To pay at the door. |
+| `paymentUrl`<br />text or null | Send the shopper here. null when nothing is due now. |
+| `cancelUrlUsed`<br />true or false or null | Whether this payment page sends a shopper who cancels to `cancelUrl`; null without a payment page. |
+| `payBefore`<br />date-time or null | Unpaid by then, the order is cancelled and its stock goes back. |
+
+</Accordion>
+
+**Then:** save each `orderId` with your checkout, and redirect the shopper to `paymentUrl`. When `paymentUrl` is `null`, nothing is due now (pay on delivery): show your thank-you page.
+
+### Return addresses
+
+`returnUrl` and `cancelUrl` must start with `https://`, and their origin must be on the list of **allowed origins** of the public key that belongs to your secret key. Otherwise you get `422 RETURN_URL_NOT_ALLOWED`, and `details.field` names the wrong one.
+
+- An origin is the scheme and host: `https://shop.example`. `https://www.shop.example` is a different one.
+- `*` does not count here, and an empty list allows nothing.
+- `http://localhost` does not work. To test on your own computer, use a tunnel with an https address and add that address.
+
+### When the order is refused
+
+Nothing was placed and nothing was charged, except where the table says otherwise.
+
+| Code | What happened | What to do |
+| --- | --- | --- |
+| `409 TOTAL_CHANGED` | The price moved since the quote. `details.total` is the new one | Quote again, show the new total, let the shopper confirm |
+| `409 INSUFFICIENT_STOCK` | Someone else bought it first. `details.stores` names the items | Quote again and show what is left |
+| `409 PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | It stopped selling since the quote | Quote again |
+| `409 PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE` | The agreed price cannot be used | See [Price offers](/storefront/price-offers#buy-at-the-agreed-price) |
+| `401 SHOPPER_TOKEN_INVALID` | The 30 minutes are over | Sign the shopper in again. Keep the bag |
+| `403 PHONE_REQUIRED` | They signed in with an email | Sign them in with a phone number |
+| `422 ADDRESS_REQUIRED` | A delivery without an address | Ask for the address |
+| `422 POD_UNAVAILABLE` | Pay on delivery is not possible for this bag | Send the order without `payOnDelivery` |
+| `503 PAYMENT_START_FAILED` | **The order was kept**, but its payment page did not open | Send the same request again **with the same key** |
+
+### Pay on delivery
+
+Send `"payOnDelivery": true` only when **every** shipment in the quote has `payOnDelivery.available: true`. When it is `false`, `reason` says why.
+
+Next: [follow the payment and the order](/storefront/payment).

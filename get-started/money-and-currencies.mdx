@@ -111,7 +111,7 @@ Optional on both checkout paths. The server appends `ref=<reference>`; URL must 
 | Customer pays you (standalone) | `POST /api/payments/checkout` body                            |
 | Creator share at booking       | `POST /api/request` body when `paymentMethodType: "CHECKOUT"` |
 
-Calling checkout from a **browser app** requires `serverOnly: false` on the API key — see [API Keys](/get-started/api-keys#client-side-usage-serveronly).
+To call checkout from a **browser app**, use your **public** key: see [API Keys](/get-started/api-keys#secret-and-public-keys).
 
 ## Exchange rates
 
@@ -119,7 +119,7 @@ Partners use **`GET /api/exchange-rate`** and **`GET /api/convert`** with the `a
 
 ## Webhooks
 
-Webhook payloads include the same USD catalog fields plus automatic `*Display` companions in your corridor currency. See [Webhooks](/get-started/webhooks#money-in-webhooks).
+Amounts in v2 webhooks are `{ "amountMinor", "currency" }`. For `delivery.*`, `order.*` and `payment.*` they are in **USD**, whatever currency was paid. `checkout.paid` and `price_offer.updated` use the currency of the checkout or offer. There are no `*Display` fields. See [Webhooks](/get-started/webhooks#event-envelope).
 
 ## Related
 

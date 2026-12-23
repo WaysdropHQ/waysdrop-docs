@@ -1,0 +1,511 @@
+---
+title: "Follow orders and stock with events"
+description: "Webhooks for your website: set one up, check the signature, and know every event you can get"
+---
+
+An event (webhook) is a message Waysdrop sends **to your server** when something happens: an order was paid, a product sold out. It saves you from asking again and again.
+
+This page covers what a shop needs. The details that are the same for every Waysdrop webhook are in [Webhooks](/get-started/webhooks).
+
+## 1. Create your endpoint
+
+Your endpoint is an `https` address on your server. Create it once with your secret key:
+
+```bash
+curl -X POST "$WAYSDROP_API/v2/webhooks/endpoints" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://shop.example/webhooks/waysdrop",
+    "description": "Website",
+    "enabledEvents": [
+      "checkout.paid", "checkout.cancelled",
+      "order.created", "order.accepted", "order.ready", "order.declined", "order.cancelled", "order.completed",
+      "payment.refunded",
+      "product.updated", "product.deleted", "inventory.updated", "offer.updated", "store.updated",
+      "price_offer.updated"
+    ]
+  }'
+```
+
+The answer holds the endpoint and its **signing secret** (`whsec_…`). **It is shown only once.** Save it as `WAYSDROP_WEBHOOK_SECRET`. Staging and live need one endpoint each, with their own secrets.
+
+## 2. Check the signature
+
+Anyone can send a request to your address. The signature proves it came from Waysdrop, so check it before you do anything else.
+
+```text
+Waysdrop-Signature: t=1796896800,v1=5f1c…
+```
+
+- `t` is when it was sent, in seconds.
+- `v1` is a code made from your secret and the body: `HMAC-SHA256(secret, t + "." + body)`, in hex. After you rotate the secret there are two `v1` values for a while: one right one is enough.
+
+To check it: compute the same code yourself, compare, and refuse anything older than 5 minutes (someone could be sending an old message again).
+
+<Warning>
+**Use the raw body: the exact bytes you received.** If your framework has already turned the JSON into an object, turning it back gives slightly different text, and the check fails. This is the most common webhook mistake.
+</Warning>
+
+The SDKs do all of this. These functions need **SDK 2.3.0 or later**; without it, use the "No SDK" version.
+
+<CodeGroup>
+
+```typescript Node.js
+import { constructWebhookEventV2, isWebhookSignatureError } from "@waysdrop/sdk/webhooks";
+
+app.post("/webhooks/waysdrop", express.raw({ type: "application/json" }), async (req, res) => {
+    let event;
+    try {
+        event = constructWebhookEventV2(
+            req.body, // the raw bytes, not parsed JSON
+            req.header("Waysdrop-Signature"),
+            [process.env.WAYSDROP_WEBHOOK_SECRET, process.env.WAYSDROP_WEBHOOK_SECRET_PREVIOUS],
+        );
+    } catch (err) {
+        if (isWebhookSignatureError(err)) return res.status(400).send(err.reason);
+        throw err;
+    }
+    if (!(await alreadyHandled(event.id))) await handle(event); // or put it on a queue
+    res.sendStatus(200);
+});
+```
+
+```python Python
+from waysdrop import WebhookSignatureError, construct_webhook_event_v2
+
+
+@app.post("/webhooks/waysdrop")
+def waysdrop_webhook():
+    try:
+        event = construct_webhook_event_v2(
+            request.get_data(),  # the raw bytes, not parsed JSON
+            request.headers.get("Waysdrop-Signature"),
+            [os.environ.get("WAYSDROP_WEBHOOK_SECRET"), os.environ.get("WAYSDROP_WEBHOOK_SECRET_PREVIOUS")],
+        )
+    except WebhookSignatureError as err:
+        return err.reason, 400
+    if not already_handled(event["id"]):
+        handle(event)  # or put it on a queue
+    return "", 200
+```
+
+```go Go
+func waysdropWebhook(w http.ResponseWriter, r *http.Request) {
+    body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)) // the raw bytes, not parsed JSON
+    if err != nil {
+        http.Error(w, "bad request", http.StatusBadRequest)
+        return
+    }
+    event, err := waysdrop.ConstructWebhookEventV2(
+        body,
+        r.Header.Get("Waysdrop-Signature"),
+        []string{os.Getenv("WAYSDROP_WEBHOOK_SECRET"), os.Getenv("WAYSDROP_WEBHOOK_SECRET_PREVIOUS")},
+        nil,
+    )
+    var sigErr *waysdrop.WebhookSignatureError
+    if errors.As(err, &sigErr) {
+        http.Error(w, string(sigErr.Reason), http.StatusBadRequest)
+        return
+    }
+    if err != nil {
+        http.Error(w, "server error", http.StatusInternalServerError)
+        return
+    }
+    if !alreadyHandled(event.ID) {
+        handle(event) // or put it on a queue
+    }
+    w.WriteHeader(http.StatusOK)
+}
+```
+
+```php PHP
+// use Waysdrop\Webhooks; use Waysdrop\WebhookSignatureException;
+try {
+    $event = Webhooks::constructWebhookEventV2(
+        file_get_contents('php://input'), // the raw bytes, not parsed JSON
+        $_SERVER['HTTP_WAYSDROP_SIGNATURE'] ?? null,
+        [getenv('WAYSDROP_WEBHOOK_SECRET') ?: null, getenv('WAYSDROP_WEBHOOK_SECRET_PREVIOUS') ?: null],
+    );
+} catch (WebhookSignatureException $e) {
+    http_response_code(400);
+    exit($e->reason);
+}
+if (!alreadyHandled($event['id'])) {
+    handle($event); // or put it on a queue
+}
+http_response_code(200);
+```
+
+```rust Rust
+use waysdrop::{construct_webhook_event_v2, VerifyWebhookV2Options};
+
+/// `raw_body` is the exact bytes received, `signature` the Waysdrop-Signature header.
+/// Returns the HTTP status to answer with.
+fn waysdrop_webhook(raw_body: &[u8], signature: Option<&str>, secret: &str, previous: &str) -> u16 {
+    match construct_webhook_event_v2(
+        raw_body,
+        signature,
+        &[secret, previous], // an empty one is skipped
+        VerifyWebhookV2Options::default(),
+    ) {
+        Ok(event) => {
+            if !already_handled(&event.id) {
+                handle(&event); // or put it on a queue
+            }
+            200
+        }
+        Err(err) => {
+            eprintln!("webhook refused: {}", err.reason.as_str());
+            400
+        }
+    }
+}
+```
+
+```dart Dart
+/// Call it with the exact bytes received; answer with the status it returns.
+int waysdropWebhook(List<int> rawBody, String? signature) {
+  try {
+    final event = constructWebhookEventV2(
+      rawBody,
+      signature,
+      [
+        Platform.environment['WAYSDROP_WEBHOOK_SECRET'],
+        Platform.environment['WAYSDROP_WEBHOOK_SECRET_PREVIOUS'],
+      ],
+    );
+    if (!alreadyHandled(event.id)) handle(event); // or put it on a queue
+    return 200;
+  } on WebhookSignatureError catch (e) {
+    stderr.writeln('webhook refused: ${e.reason.code}');
+    return 400;
+  }
+}
+```
+
+```javascript No SDK
+import crypto from "node:crypto";
+
+// rawBody: a Buffer or string with the exact bytes you received
+export function isFromWaysdrop(rawBody, header, secret) {
+    const pairs = String(header ?? "").split(",").map((part) => part.trim().split("="));
+    const t = pairs.find(([key]) => key === "t")?.[1];
+    const codes = pairs.filter(([key]) => key === "v1").map(([, value]) => value);
+    if (!/^\d{1,12}$/.test(t ?? "")) return false;
+    if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false; // older than 5 minutes
+
+    const expected = crypto.createHmac("sha256", secret).update(`${t}.`).update(rawBody).digest();
+    return codes.some((code) => {
+        const given = Buffer.from(code, "hex");
+        return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    });
+}
+```
+
+</CodeGroup>
+
+**Answer `2xx` within 10 seconds.** Save the event, answer, and do slow work afterwards. Any other answer counts as failed.
+
+## 3. Expect repeats and mixed order
+
+Three rules keep you safe:
+
+1. **The same event can come twice.** Save each event `id` you have handled, and ignore it the second time.
+2. **Events can come in the wrong order.** Each has a `sequence` that goes up for one object (`data.object.id`). Remember the highest and ignore lower ones.
+3. **When in doubt, read.** For an order, call [`GET /orders/{orderId}`](/storefront/payment#read-an-order) when an event arrives and save what it says. Then a repeat or a late event can do no harm.
+
+**If your server is down,** Waysdrop tries again after waits of up to 1 minute, 5 minutes, 30 minutes, 2 hours, then every 6 hours at most, for 3 days. An endpoint that fails for 3 days in a row is switched off. Switch it on again and [replay](/api-reference/webhooks#replay) what you missed.
+
+## Checkout events
+
+| Event | Sent when | What to do |
+| --- | --- | --- |
+| `checkout.paid` | The shopper paid | Mark your checkout as paid. Send your confirmation email |
+| `checkout.cancelled` | Every order of the checkout ended, also when it was not paid within 30 minutes | Release what you hold for it. Read the orders to see why |
+
+{/* contract: webhook checkout.paid */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "checkout.paid",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:04:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "checkout_session",
+            "id": "0193b2f4-0000-7000-8000-00000000f001",
+            "status": "PAID",
+            "total": { "amountMinor": "1550000", "currency": "NGN" },
+            "orderIds": ["0193b2f4-0000-7000-8000-00000000e001"],
+            "paymentReference": "PAY-0001",
+            "paidAt": "2026-12-10T10:04:00.000Z",
+            "cancelledAt": null,
+            "createdAt": "2026-12-10T10:00:00.000Z"
+        }
+    }
+}
+```
+
+These go only to endpoints of the account whose API key placed the checkout, so they are always about **your website's** orders. Find your checkout by any of the `orderIds` you saved.
+
+## Order events
+
+| Event | Sent when | Tell the shopper |
+| --- | --- | --- |
+| `order.accepted` | Your store accepted the order | "Your order is being prepared" |
+| `order.ready` | It is ready for the courier, or to be collected | Pickup: "Come and collect it" |
+| `order.completed` | Delivered or collected | "Delivered" |
+| `order.declined` | Your store declined it | "The store could not take your order" |
+| `order.cancelled` | It was cancelled, or your store did not answer in time | "Cancelled" |
+| `order.created` | The order reached your store | Nothing: `checkout.paid` says it already |
+| `payment.refunded` | One refund to the shopper was made, also for a return | "Your refund is in your Waysdrop wallet" |
+
+{/* contract: webhook order.accepted */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "order.accepted",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:09:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "order",
+            "id": "0193b2f4-0000-7000-8000-00000000e001",
+            "orderNumber": "ORD-100045",
+            "status": "CONFIRMED",
+            "fulfillmentType": "DELIVERY",
+            "deliveryId": "0193b2f4-0000-7000-8000-00000000d002",
+            "trackingId": "WD-ORD-2M4N8P",
+            "checkoutSessionId": "0193b2f4-0000-7000-8000-00000000f001",
+            "store": { "id": "0193b2f4-0000-7000-8000-00000000b001", "name": "Example Store" },
+            "items": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000e101",
+                    "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                    "name": "Cotton Boxers",
+                    "quantity": 1,
+                    "unitPrice": { "amountMinor": "833", "currency": "USD" }
+                }
+            ],
+            "itemsTruncated": false,
+            "subtotal": { "amountMinor": "833", "currency": "USD" },
+            "deliveryFee": { "amountMinor": "167", "currency": "USD" },
+            "total": { "amountMinor": "1033", "currency": "USD" },
+            "createdAt": "2026-12-10T10:00:00.000Z",
+            "updatedAt": "2026-12-10T10:09:00.000Z"
+        }
+    }
+}
+```
+
+{/* contract: webhook payment.refunded */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "payment.refunded",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T11:00:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "payment",
+            "id": "0193b2f4-0000-7000-8000-000000001001",
+            "reference": "TXN-0001",
+            "kind": "refund",
+            "status": "SUCCESS",
+            "amount": { "amountMinor": "1033", "currency": "USD" },
+            "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+            "deliveryId": "0193b2f4-0000-7000-8000-00000000d002",
+            "createdAt": "2026-12-10T11:00:00.000Z"
+        }
+    }
+}
+```
+
+Three things that surprise people:
+
+- **You also get events for orders from elsewhere.** Your store's sales in the Waysdrop app send the same `order.*` events. Look the `id` up among the orders you saved, and ignore it (or use it for your stock) when it is not one of yours.
+- **An unpaid order sends no `order.*` event.** The store never received it. You get `checkout.cancelled`.
+- **The names differ from the API.** The event's `id` is the API's `orderId`, `fulfillmentType` is `method`, and `store.id` is `branchId`.
+
+### Money in events
+
+<Warning>
+**Amounts in `order.*` and `payment.*` events are in US dollars**, whatever currency the shopper paid in. Do not compare them with your own totals or print them on a receipt. For the amount in the shopper's currency, read the order. The `total` of `checkout.paid` is in the currency the shopper paid in.
+</Warning>
+
+## Catalogue events
+
+These tell you that your copy is out of date.
+
+| Event | Sent when | What to read again |
+| --- | --- | --- |
+| `product.updated` | A product is new, changed, or no longer on sale (`status: UNPUBLISHED`) | The product. When `UNPUBLISHED`, hide it |
+| `product.deleted` | A product was deleted | Nothing: remove it |
+| `inventory.updated` | What a branch can sell of one item changed | Nothing: `available` is in the event |
+| `offer.updated` | An offer started, changed or ended (`live: false`) | Offers, and the prices of your products |
+| `store.updated` | The store or a branch changed, or `reload` names lists to read again | The store, and every list in `reload` |
+
+{/* contract: webhook inventory.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "inventory.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:30:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "inventory",
+            "id": "0193b2f4-0000-7000-8000-00000000b001:0193b2f4-0000-7000-8000-00000000e301",
+            "storeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+            "productId": "0193b2f4-0000-7000-8000-00000000e201",
+            "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+            "sku": "BX-M",
+            "available": 3,
+            "stockState": "LOW_STOCK",
+            "updatedAt": "2026-12-10T10:30:00.000Z"
+        }
+    }
+}
+```
+
+{/* contract: webhook product.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "product.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:30:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "product",
+            "id": "0193b2f4-0000-7000-8000-00000000e201",
+            "storeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "slug": "cotton-boxers-01hgwp7t2k",
+            "sku": "BX",
+            "name": "Cotton Boxers",
+            "status": "PUBLISHED",
+            "updatedAt": "2026-12-10T10:30:00.000Z"
+        }
+    }
+}
+```
+
+{/* contract: webhook offer.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "offer.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:30:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "offer",
+            "id": "0193b2f4-0000-7000-8000-00000000f301",
+            "storeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "title": "15% off",
+            "live": true,
+            "endsAt": "2027-01-01T00:00:00.000Z",
+            "updatedAt": "2026-12-10T10:30:00.000Z"
+        }
+    }
+}
+```
+
+{/* contract: webhook store.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "store.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T10:30:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "store",
+            "id": "0193b2f4-0000-7000-8000-00000000b001",
+            "name": "Example Store",
+            "reload": ["products", "inventory", "offers"],
+            "updatedAt": "2026-12-10T10:30:00.000Z"
+        }
+    }
+}
+```
+
+An inventory `id` is `<branchId>:<item id>`, not a UUID.
+
+## Price offer events
+
+`price_offer.updated` is sent at every step of a [price offer](/storefront/price-offers). `turn` says who must answer: `SHOPPER`, `STORE`, or `null` when it is over.
+
+{/* contract: webhook price_offer.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c12",
+    "type": "price_offer.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-10T18:00:00.000Z",
+    "livemode": false,
+    "account": { "id": "0193b2f4-0000-7000-8000-0000000acc01" },
+    "sequence": 19,
+    "data": {
+        "object": {
+            "object": "price_offer",
+            "id": "0193b2f4-0000-7000-8000-00000000f401",
+            "storeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "productId": "0193b2f4-0000-7000-8000-00000000e201",
+            "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+            "quantity": 2,
+            "status": "AWAITING_CUSTOMER",
+            "turn": "SHOPPER",
+            "listUnitPrice": { "amountMinor": "1250000", "currency": "NGN" },
+            "lastUnitPrice": { "amountMinor": "1180000", "currency": "NGN" },
+            "agreedUnitPrice": null,
+            "replyBy": "2026-12-11T06:00:00.000Z",
+            "holdUntil": null,
+            "updatedAt": "2026-12-10T18:00:00.000Z"
+        }
+    }
+}
+```
+
+It does not say who the shopper is. Save the offer's `id` with your own shopper when they make it. When an unpaid order is cancelled and the agreed price is free again, no event is sent: read the offer.
+
+## The reload contract
+
+Catalogue events are hints. These rules keep your copy right:
+
+1. **Start with a full read.** When your endpoint starts listening you get `store.updated` with `reload: ["products", "inventory", "offers"]`. Read all three lists to the end. After that, every change comes as an event.
+2. **Read again when told to.** When very many things change at once (more than 200 products or 200 counts), you get one `store.updated` with `reload: ["products"]` or `["inventory"]` instead of hundreds of events. Read those lists in full.
+3. **Always subscribe to `store.updated`.** Endpoints for product and inventory events get it anyway. An endpoint for `offer.updated` alone must add it.
+4. **Expect about 10 seconds of delay,** more for very large catalogues. Several changes to one item in that time arrive as one event with the newest state.
+5. **An offer changes many prices at once.** You get one `offer.updated`, not one event per product.
+6. **Some things send no event:** a store opening or closing by its normal hours, and a moving exchange rate.
+
+## Test it
+
+```bash
+curl -X POST "$WAYSDROP_API/v2/webhooks/endpoints/$ENDPOINT_ID/ping" -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+You get a `ping` event. To see what was sent and what your server answered, list the endpoint's [deliveries](/api-reference/webhooks).

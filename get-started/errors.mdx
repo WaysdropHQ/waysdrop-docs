@@ -81,7 +81,7 @@ List routes under `/v2/` use keyset pagination: pass `limit` and the opaque `cur
 - Quotas are reported in `details.quota` (see below).
 - `402` means API usage is unpaid: top up your wallet.
 - In maintenance and read-only mode, writes answer `400`.
-- Unknown request body fields are stripped.
+- Unknown request body fields are stripped, except on the [Storefront API](/storefront/basics#requests), which refuses them with `400`.
 - Staging keys work only on staging, live keys only on live.
 
 ## API key auth errors

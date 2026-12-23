@@ -1,0 +1,371 @@
+---
+title: "Returns"
+description: "Let a shopper send items back"
+---
+
+A return has three calls: **check** what can go back, **quote** what the return delivery costs and who pays, and **book** the courier.
+
+**One limit to know first:** you can book a return here only when **your store pays all of the return delivery**. When the shopper pays a part, they book it in the Waysdrop app. Who pays depends on your store's return policy (`returnPolicy.paidBy` on the [store](/storefront/catalogue#stores)) and on the reason.
+
+<CodeGroup>
+
+```bash cURL
+R="$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders/$ORDER_ID/return"
+
+# 1. what can go back?
+curl "$R" -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN"
+
+# 2. what does it cost, and who pays?
+curl -X POST "$R/quote" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "items": [{ "orderItemId": "0193b2f4-0000-7000-8000-00000000e101", "quantity": 1 }], "reason": "DAMAGED", "note": "Torn on arrival" }'
+
+# 3. book it
+curl -X POST "$R" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
+  -H "Idempotency-Key: return-8812-1" -H "Content-Type: application/json" \
+  -d '{ "quoteId": "0193b2f4-0000-7000-8000-00000000c301", "reason": "DAMAGED" }'
+```
+
+```typescript Node.js
+const can = await sf.returns.get(storeId, orderId, { shopperToken });
+if (!can.eligible) throw new Error(`No return: ${can.reason}`);
+
+const quote = await sf.returns.quote(
+    storeId,
+    orderId,
+    { items: [{ orderItemId: can.items[0].orderItemId, quantity: 1 }], reason: "DAMAGED" },
+    { shopperToken },
+);
+if (quote.bookable) {
+    await sf.returns.book(
+        storeId,
+        orderId,
+        { quoteId: quote.quoteId, reason: "DAMAGED" },
+        { shopperToken, idempotencyKey: returnKey },
+    );
+} else {
+    // the shopper pays a share: send them to the Waysdrop app to book it
+}
+```
+
+```python Python
+can = sf.returns.get(store_id, order_id, shopper_token=shopper_token)
+if not can["eligible"]:
+    raise ValueError(f"No return: {can['reason']}")
+
+quote = sf.returns.quote(
+    store_id,
+    order_id,
+    {"items": [{"orderItemId": can["items"][0]["orderItemId"], "quantity": 1}], "reason": "DAMAGED"},
+    shopper_token=shopper_token,
+)
+if quote["bookable"]:
+    sf.returns.book(
+        store_id,
+        order_id,
+        {"quoteId": quote["quoteId"], "reason": "DAMAGED"},
+        shopper_token=shopper_token,
+        idempotency_key=return_key,
+    )
+else:
+    pass  # the shopper pays a share: send them to the Waysdrop app to book it
+```
+
+```go Go
+shopper := waysdrop.StorefrontCallOptions{ShopperToken: shopperToken}
+can, err := sf.Returns.Get(storeID, orderID, shopper)
+if err != nil {
+    return err
+}
+if !can.Eligible {
+    return fmt.Errorf("no return: %v", *can.Reason)
+}
+quote, err := sf.Returns.Quote(storeID, orderID, waysdrop.StorefrontReturnQuoteRequest{
+    Items:  []waysdrop.StorefrontReturnQuoteItem{{OrderItemID: can.Items[0].OrderItemID, Quantity: 1}},
+    Reason: "DAMAGED",
+}, shopper)
+if err != nil {
+    return err
+}
+if quote.Bookable {
+    _, err = sf.Returns.Book(storeID, orderID, waysdrop.StorefrontReturnBookRequest{
+        QuoteID: quote.QuoteID, Reason: "DAMAGED",
+    }, waysdrop.StorefrontCallOptions{ShopperToken: shopperToken, IdempotencyKey: returnKey})
+} else {
+    // the shopper pays a share: send them to the Waysdrop app to book it
+}
+```
+
+```php PHP
+$can = $sf->returns->get($storeId, $orderId, $shopperToken);
+if (!$can['eligible']) {
+    throw new RuntimeException('No return: ' . $can['reason']);
+}
+$quote = $sf->returns->quote($storeId, $orderId, [
+    'items' => [['orderItemId' => $can['items'][0]['orderItemId'], 'quantity' => 1]],
+    'reason' => 'DAMAGED',
+], $shopperToken);
+if ($quote['bookable']) {
+    $sf->returns->book(
+        $storeId,
+        $orderId,
+        ['quoteId' => $quote['quoteId'], 'reason' => 'DAMAGED'],
+        $shopperToken,
+        $returnKey,
+    );
+} else {
+    // the shopper pays a share: send them to the Waysdrop app to book it
+}
+```
+
+```rust Rust
+let can = sf.returns().get(&store_id, &order_id, &shopper_token).await?;
+if !can.eligible {
+    println!("No return: {:?}", can.reason);
+    return Ok(());
+}
+let request = StorefrontReturnQuoteRequest {
+    items: vec![StorefrontReturnQuoteItem {
+        order_item_id: can.items[0].order_item_id.clone(),
+        quantity: 1,
+    }],
+    reason: StorefrontReturnReason::Damaged,
+    note: None,
+};
+let quote = sf.returns().quote(&store_id, &order_id, &request, &shopper_token).await?;
+if quote.bookable {
+    let request = StorefrontReturnBookRequest {
+        quote_id: quote.quote_id,
+        reason: StorefrontReturnReason::Damaged,
+    };
+    sf.returns().book(&store_id, &order_id, &request, &shopper_token, &return_key).await?;
+} else {
+    // the shopper pays a share: send them to the Waysdrop app to book it
+}
+```
+
+```dart Dart
+final can = await sf.returns.get(storeId, orderId, shopperToken: shopperToken);
+if (!can.eligible) throw StateError('No return: ${can.reason}');
+
+final quote = await sf.returns.quote(
+  storeId,
+  orderId,
+  StorefrontReturnQuoteRequest(
+    items: [StorefrontReturnQuoteItem(orderItemId: can.items.first.orderItemId, quantity: 1)],
+    reason: StorefrontReturnReason.damaged,
+  ),
+  shopperToken: shopperToken,
+);
+if (quote.bookable) {
+  await sf.returns.book(
+    storeId,
+    orderId,
+    StorefrontReturnBookRequest(quoteId: quote.quoteId, reason: StorefrontReturnReason.damaged),
+    shopperToken: shopperToken,
+    idempotencyKey: returnKey,
+  );
+} else {
+  // the shopper pays a share: send them to the Waysdrop app to book it
+}
+```
+
+</CodeGroup>
+
+## 1. Check
+
+{/* contract: getStorefrontReturn */}
+```json
+{
+    "success": true,
+    "message": "Return",
+    "data": {
+        "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+        "eligible": true,
+        "reason": null,
+        "returnBy": "2026-12-18T14:00:00.000Z",
+        "items": [
+            {
+                "orderItemId": "0193b2f4-0000-7000-8000-00000000e101",
+                "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                "name": "Cotton Boxers",
+                "quantity": 1
+            }
+        ],
+        "reasons": ["WRONG_ITEM", "DAMAGED", "NOT_AS_DESCRIBED", "CHANGED_MIND", "OTHER"],
+        "activeReturn": null
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Return**
+
+| Field | Meaning |
+| --- | --- |
+| `orderId`<br />UUID | The order. |
+| `eligible`<br />true or false | true: a return can be booked now. |
+| `reason`<br />`NO_RETURN_POLICY`, `RETURNS_NOT_ACCEPTED`, `NOT_DELIVERED`, `WINDOW_CLOSED`, `RETURN_EXISTS`, `NOT_SUPPORTED`, `NEEDS_SUPPORT` or null | Why not, when `eligible` is false. |
+| `returnBy`<br />date-time or null | The last moment to book a return. null when there is none. |
+| `items`<br />list of object | The lines that can go back (empty when not eligible). |
+| `items[].orderItemId`<br />UUID | Send it in the return quote. |
+| `items[].productId`<br />UUID or null | null when the product no longer exists. |
+| `items[].name`<br />text | The product's name. |
+| `items[].quantity`<br />whole number | At most this many units go back. |
+| `reasons`<br />list of `WRONG_ITEM`, `DAMAGED`, `NOT_AS_DESCRIBED`, `CHANGED_MIND`, `OTHER` | The reasons to let the shopper choose from. |
+| `activeReturn`<br />object or null | The return that is booked, with its refund. null when there is none. |
+| `activeReturn.status`<br />text | Where the courier is with the items. |
+| `activeReturn.fee`<br />object | What the return delivery costs and who pays. |
+| `activeReturn.returnReason`<br />object or null | Why the items go back. null on an old return without a reason. |
+| `activeReturn.returnReason.reason`<br />`WRONG_ITEM`, `DAMAGED`, `NOT_AS_DESCRIBED`, `CHANGED_MIND`, `OTHER` | `WRONG_ITEM`, `DAMAGED` and `NOT_AS_DESCRIBED` are the store's fault; `CHANGED_MIND` is not. |
+| `activeReturn.returnReason.note`<br />text or null | The shopper's own words. null when they wrote none. |
+| `activeReturn.returnReason.storeFault`<br />true or false | true for `WRONG_ITEM`, `DAMAGED` and `NOT_AS_DESCRIBED`. |
+| `activeReturn.refund`<br />object or null | null until the items reach the store. |
+
+**Refund**
+
+| Field | Meaning |
+| --- | --- |
+| `status`<br />text | `AWAITING_STORE`: your store has until `storeDecideBy` to check the items. `DISPUTED`: your store disagreed and Waysdrop decides. `DUE`: the refund is on its way. `REFUNDED`: it is in the shopper's Waysdrop wallet. `DECLINED`: no refund. `NEEDS_SUPPORT`: Waysdrop support is finishing it by hand. Handle unknown values. |
+| `receivedAt`<br />date-time | When the items reached the store. |
+| `storeDecideBy`<br />date-time | Your store's last moment (exclusive) to confirm or dispute; after it the refund runs. |
+| `storeConfirmedAt`<br />date-time or null | When your store confirmed the items. null when it did not. |
+| `amounts`<br />object or null | What moved. null until `status` is `REFUNDED`. |
+| `amounts.items`<br />money | What was paid for the returned items. |
+| `amounts.cover`<br />money | The shopper's share of the return delivery, given back when the store was at fault. |
+| `amounts.deducted`<br />money | Costs the shopper owes for a missed pickup. |
+| `amounts.buyer`<br />money | What the shopper gets: `items` plus `cover` minus `deducted`. |
+| `amounts.store`<br />money | What your store pays towards it. |
+| `settledAt`<br />date-time or null | When the refund ended. null until then. |
+
+</Accordion>
+
+When `eligible` is `false`, `reason` says why:
+
+| `reason` | What to tell the shopper |
+| --- | --- |
+| `NOT_DELIVERED` | "You can return items after they are delivered" |
+| `WINDOW_CLOSED` | "The time for returns is over" (`returnBy` was the last moment) |
+| `RETURN_EXISTS` | Show the return that is under way: `activeReturn` |
+| `RETURNS_NOT_ACCEPTED`, `NO_RETURN_POLICY` | "This store does not take returns" |
+| `NOT_SUPPORTED` | "Please contact us about this order" |
+| `NEEDS_SUPPORT` | An earlier return was cancelled halfway. Contact Waysdrop support |
+
+## 2. Quote
+
+{/* contract: quoteStorefrontReturn */}
+```json
+{
+    "success": true,
+    "message": "Return priced",
+    "data": {
+        "quoteId": "0193b2f4-0000-7000-8000-00000000c301",
+        "expiresAt": "2026-12-12T09:15:00.000Z",
+        "fee": {
+            "total": { "amountMinor": "250000", "currency": "NGN" },
+            "storePays": { "amountMinor": "250000", "currency": "NGN" },
+            "shopperPays": { "amountMinor": "0", "currency": "NGN" }
+        },
+        "bookable": true
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Return quote request**
+
+| Field | Meaning |
+| --- | --- |
+| `items`<br />list of object (1 to 20 entries), **required** | What goes back: 1 to 20 lines. |
+| `items[].orderItemId`<br />UUID, **required** | From the return status or the order. |
+| `items[].quantity`<br />whole number (1 to 10000), **required** | At most the `quantity` shown on the return status. |
+| `reason`<br />`WRONG_ITEM`, `DAMAGED`, `NOT_AS_DESCRIBED`, `CHANGED_MIND`, `OTHER`, **required** | `WRONG_ITEM`, `DAMAGED` and `NOT_AS_DESCRIBED` are the store's fault; `CHANGED_MIND` is not. |
+| `note`<br />text (up to 500 characters) | What happened, in the shopper's words. |
+
+**Return quote answer**
+
+| Field | Meaning |
+| --- | --- |
+| `quoteId`<br />UUID | Send it to book. |
+| `expiresAt`<br />date-time | 15 minutes after the quote. After it, quote again. |
+| `fee`<br />object | What the return delivery costs and who pays. |
+| `bookable`<br />true or false | false when the shopper pays a share; that return is booked in the Waysdrop app. |
+
+**Fee**
+
+| Field | Meaning |
+| --- | --- |
+| `total`<br />money | What bringing the items back costs. |
+| `storePays`<br />money | Your store's share. It is taken from your store wallet when you book. |
+| `shopperPays`<br />money | The shopper's share. Above 0, the return is booked in the Waysdrop app. |
+
+</Accordion>
+
+- `bookable: true`: your store pays all of it. Go on.
+- `bookable: false`: the shopper pays `fee.shopperPays`. Send them to the Waysdrop app.
+- The quote lasts 15 minutes (`expiresAt`).
+
+**Reasons:** `WRONG_ITEM`, `DAMAGED` and `NOT_AS_DESCRIBED` are the store's fault. `CHANGED_MIND` is not. `OTHER` is anything else.
+
+## 3. Book
+
+Needs a **phone** sign-in and an `Idempotency-Key`: one for each return, the same on every retry. Send the same `reason` as in the quote.
+
+{/* contract: bookStorefrontReturn */}
+```json
+{
+    "success": true,
+    "message": "Return booked",
+    "data": {
+        "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+        "eligible": false,
+        "reason": "RETURN_EXISTS",
+        "returnBy": "2026-12-18T14:00:00.000Z",
+        "items": [],
+        "reasons": ["WRONG_ITEM", "DAMAGED", "NOT_AS_DESCRIBED", "CHANGED_MIND", "OTHER"],
+        "activeReturn": {
+            "status": "ASSIGNING",
+            "fee": {
+                "total": { "amountMinor": "250000", "currency": "NGN" },
+                "storePays": { "amountMinor": "250000", "currency": "NGN" },
+                "shopperPays": { "amountMinor": "0", "currency": "NGN" }
+            },
+            "returnReason": { "reason": "DAMAGED", "note": null, "storeFault": true },
+            "refund": null
+        }
+    }
+}
+```
+
+Your store's share is taken from your **store wallet** at this moment. Keep money in it: `402 INSUFFICIENT_FUNDS` means it cannot cover the delivery.
+
+## What happens next
+
+1. A courier collects the items: follow `activeReturn.status`.
+2. The items reach your store. `activeReturn.refund` appears, with `status: AWAITING_STORE`.
+3. Your team checks them in Waysdrop and confirms, or disagrees. **With no answer within 48 hours** (`storeDecideBy`), the refund goes ahead.
+4. The money goes to the shopper's Waysdrop wallet, and you get `payment.refunded`.
+
+| `refund.status` | Meaning |
+| --- | --- |
+| `AWAITING_STORE` | Your store must check the items before `storeDecideBy` |
+| `DISPUTED` | Your store disagreed. Waysdrop decides |
+| `DUE` | Agreed. The money is on its way |
+| `REFUNDED` | The shopper has the money |
+| `DECLINED` | No refund |
+| `NEEDS_SUPPORT` | Waysdrop support is finishing it by hand |
+
+## Errors
+
+| Code | What happened | What to do |
+| --- | --- | --- |
+| `400 STOPS_INVALID_INPUT` | An item is not on the order, or more units than were bought. `details.field` names it | Use `items` from the check |
+| `402 INSUFFICIENT_FUNDS` | Your store wallet is too low | Top it up, then book again |
+| `403 PHONE_REQUIRED` | An email sign-in | Sign in with a phone |
+| `404 QUOTE_NOT_FOUND`, `410 QUOTE_EXPIRED` | The quote is unknown or older than 15 minutes | Quote again |
+| `409 RETURN_NOT_ELIGIBLE` | It cannot go back. `details.reason` is one of the reasons above | Check again |
+| `409 RETURN_TERMS_CHANGED` | The reason is not the quoted one, or the terms changed | Quote again |
+| `409 RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper must book this one | Send them to the Waysdrop app |

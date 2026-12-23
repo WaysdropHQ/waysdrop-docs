@@ -23,14 +23,14 @@ The key must match: `^wsp_(live|staging)_[a-f0-9]{64}$`
 
 The authenticated user is the **API key owner**. Quota and billing are enforced per key.
 
-Keys with **`serverOnly: true`** (default) reject browser-originated requests. Set `serverOnly: false` on the key to allow client-side usage.
+A **secret** key rejects requests that look like a browser. From a web page, use the **public** key on the browser-safe routes: see [Secret and public keys](/get-started/api-keys#secret-and-public-keys).
 
 ### Errors
 
 | Status | When                                                                |
 | ------ | ------------------------------------------------------------------- |
 | `401`  | Missing key, invalid format, or validation failed                   |
-| `403`  | Key disabled, IP restrictions, or browser blocked when `serverOnly` |
+| `403`  | Key inactive or expired, a secret key used from a browser, or a public key on a secret-key route |
 | `429`  | Quota exceeded (`message` may include `quota` object)               |
 
 ### Account requirements (delivery flows)
