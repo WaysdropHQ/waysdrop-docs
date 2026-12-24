@@ -10,7 +10,7 @@ description: "What developers get wrong most, and how to fix it"
 | Using a merchant key (`wsp_…`) | `401` `API_KEY_WRONG_TYPE` | Make a courier key |
 | No positions sent | An empty list of requests, `lastSeenAt: null` | [Send positions](/courier/positions) every 10 seconds on a job, every minute when free |
 | No vehicle, or a vehicle that is not `AVAILABLE` | No requests, `NO_ELIGIBLE_VEHICLE` | [Give the rider one](/courier/riders-and-vehicles#give-it-to-a-rider) |
-| Using the `invitationId` as a `riderId` | `404` `RIDER_NOT_FOUND` | Use `id`, which exists once they accept |
+| Using the `invitationId` as a `riderId` | `404` `RIDER_NOT_FOUND` | Use `id`, which exists once they accept. Only reading one rider takes both |
 | Leaving out the rider, or the wrong one | `VALIDATION_FAILED`, or `404` `STOP_NOT_FOUND` | Send the `riderId` of the job |
 | A new `Idempotency-Key` on every retry | The action happens twice, or a `409` | Save the key with the action, and [reuse it](/courier/basics#safe-retries) |
 | Calling on the way after accepting | Nothing changes | Waysdrop sets `EN_ROUTE` for you. Call what `actions` shows |

@@ -169,7 +169,7 @@ curl -X POST "https://api.waysdrop.com/api/courier/riders" \
 | --- | --- | --- |
 | `riders:manage` | 120 a minute per key | nothing more |
 
-By rider id, or by `invitationId` while nobody has accepted.
+By rider id, or by `invitationId`: before they accept you get the open invitation, after it the rider, with their `id`.
 
 **Permission:** `riders:manage`.
 
@@ -185,7 +185,7 @@ Any call can also give the errors in [Errors](/courier/errors).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId` of an open invitation. |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
 
 **Example**
 
@@ -244,7 +244,7 @@ Any call can also give the errors in [Errors](/courier/errors), and a write the 
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId` of an open invitation. |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
 
 **Body** (`application/json`)
 
@@ -313,7 +313,7 @@ Any call can also give the errors in [Errors](/courier/errors), and a write the 
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId` of an open invitation. |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
 
 **Example**
 
