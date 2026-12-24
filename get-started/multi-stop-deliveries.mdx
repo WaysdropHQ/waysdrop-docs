@@ -356,7 +356,7 @@ Errors on `/api/*` use the [error envelope](/get-started/errors); the machine co
 | `422` | `PACKAGE_TOO_HEAVY_FOR_TYPE`, `PACKAGE_TYPE_VEHICLE_NOT_ALLOWED`, `PACKAGE_TYPES_INCOMPATIBLE`, `NO_EQUIPPED_COURIERS` | The packages and vehicle do not fit | Change the vehicle, or split the delivery |
 | `422` | `POD_UNAVAILABLE` | A drop-off's pay on delivery cannot be set up (`details.reason`) | Change the amount or courier |
 | `422` | `PAYMENT_METHOD_UNAVAILABLE` | No merchant wallet in `walletCurrency` | Use another currency or `CHECKOUT` |
-| `429` | — | Over 20 quotes or 10 bookings a minute | Wait for `Retry-After` |
+| `429` | `RATE_LIMITED` | Over 20 quotes or 10 bookings a minute | Wait for `Retry-After` |
 | `503` | `MAPS_UPSTREAM_UNAVAILABLE` | Routing is briefly down | Retry shortly |
 
 New codes can be added. Handle the ones you know and fall back on the HTTP status for the rest.

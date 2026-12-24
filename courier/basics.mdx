@@ -1,0 +1,128 @@
+---
+title: "Requests, answers and retries"
+description: "What every call shares: headers, answers, errors, money, dates, lists and safe retries"
+---
+
+## Requests
+
+- Base address: `https://api.waysdrop.com`. Every path starts with `/api/courier`.
+- Send your key in the `api-key` header.
+- Send JSON as `Content-Type: application/json`, in UTF-8. Photos are the exception: they are sent as `multipart/form-data`.
+- **Unknown fields are refused** with `VALIDATION_FAILED`. A typing mistake fails at once instead of being ignored.
+- Ids are UUIDs. An id that is not yours answers `404`, the same as one that does not exist.
+
+## Answers
+
+Every success has this shape, and what you asked for is in `data`:
+
+{/* contract: ApiSuccessResponse */}
+```json
+{ "success": true, "message": "Job accepted", "data": {} }
+```
+
+`message` is for people. Never build logic on it.
+
+**New fields, states, codes and events can appear.** Ignore what you do not know, and give unknown values a safe default.
+
+Useful headers on every answer:
+
+| Header | Meaning |
+| --- | --- |
+| `X-Correlation-Id` | The id of this one call, also `correlationId` in errors. Log it, and send it to support. [You may send your own](#your-own-request-id) |
+| `Waysdrop-Mode` | `test` or `live`, so you cannot mix them up |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | Your limit closest to running out. See [limits](/courier/limits) |
+
+Every job, request and event also has `livemode`: `false` for practice.
+
+## Your own request id
+
+Send `X-Correlation-Id` to use your own id, so your logs and ours match. It must be 8 to 64 characters: letters, digits, `_` or `-`. Spaces around it are cut. If it is missing or does not fit, `X-Request-Id` is used when it fits the same rule. Otherwise we make a new one. Either way the id comes back in the `X-Correlation-Id` header of every answer.
+
+## Errors
+
+Every error looks like this:
+
+{/* contract: ApiErrorResponse */}
+```json
+{
+    "statusCode": 404,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c90",
+    "method": "POST",
+    "timestamp": "2026-12-24T09:30:00.000Z",
+    "path": "/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/accept",
+    "message": "This request is no longer open for this rider.",
+    "details": {
+        "code": "OFFER_NOT_FOUND",
+        "nextStep": "Read the request again: another rider may have one. `details.reason` can be `COURIER_BUSY` (has a job) or `COURIER_UNAVAILABLE` (cannot take jobs now)."
+    }
+}
+```
+
+- **`details.code`** is the stable name of the problem. Switch on it, never on `message`.
+- **`details.nextStep`** says what to do, in words you can show your team.
+- `details` can hold more, such as `errors` (one entry per wrong field), `scope` or `attemptsLeft`.
+
+[Every code](/courier/errors).
+
+## Money
+
+An amount is always two fields:
+
+{/* contract: MoneyWire */}
+```json
+{ "amountMinor": "150000", "currency": "NGN" }
+```
+
+`amountMinor` is a whole number of the currency's **smallest unit**, as text. For naira that is kobo, so `"150000"` is NGN 1,500.00.
+
+- **Text, not a number**, because large amounts do not fit safely in every language's number type. Use a big integer or a decimal, never a floating-point number.
+- **To show it,** divide by the currency's own unit: 100 for NGN and USD, 1 for JPY. Ask your language's currency library rather than assume 100.
+
+## Dates and times
+
+All times are UTC, ISO 8601: `2026-12-24T09:05:00.000Z`. A pickup window (`timing`) also gives a `timeZone` for showing it.
+
+## Lists
+
+Lists are newest first and come in pages.
+
+| Parameter | Meaning |
+| --- | --- |
+| `limit` | 1 to 50. Default 20 |
+| `cursor` | `page.nextCursor` of the page before. Leave it out for the first page |
+
+Keep the other filters the same while you page. When `page.nextCursor` is `null`, you have everything. An old or changed cursor answers `INVALID_CURSOR`: start again without one.
+
+```bash
+curl "https://api.waysdrop.com/api/courier/jobs?state=PAST&limit=50" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+## Safe retries
+
+A call can time out after it worked. So **every write needs an `Idempotency-Key` header**, except `POST /api/courier/riders/locations`.
+
+1. Make a new UUID for each action, such as "accept this job".
+2. **Save it with the action before you send.** Then your retry, even after a restart, uses the same one.
+3. For 24 hours a repeat with the same key gets the first answer, with the header `Idempotent-Replayed: true`. Nothing happens twice.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/accept" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: 6b0f5f0e-2f0f-4d0c-9d3e-0a4f1c2b7e11" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId": "0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+A key is 1 to 255 letters, digits, `_`, `.`, `:` or `-`.
+
+| What happened | What to do |
+| --- | --- |
+| Timeout, lost connection, `500` or `503` | Send the same request with the same key. Wait longer each time |
+| `IDEMPOTENCY_REQUEST_IN_PROGRESS` | The first try is still running. Wait `Retry-After` seconds, then send it again |
+| `429` | Wait `Retry-After` seconds, then send it with the same key |
+| Another `4xx`, and you change the request | Use a **new** key |
+| `IDEMPOTENCY_KEY_REUSED` | This key was used for something else. Use a new one for a new action |
+| `IDEMPOTENCY_RESPONSE_UNAVAILABLE` | It worked, but the answer is gone. Do not send it again: read the job, rider or vehicle |
+
+A call that failed is not stored. Fix it, and use the same key only if the request is the same, else a new one. A replayed answer shows things as they were then: read the job for how it is now.

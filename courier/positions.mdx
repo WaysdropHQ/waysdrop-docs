@@ -1,0 +1,72 @@
+---
+title: "Send your riders' positions"
+description: "Without positions your riders get no job requests. How often to send, the fields, and what gets refused"
+---
+
+**Without positions your riders get no requests.** A rider needs one from the last 24 hours to be asked for a job, or to be given one with [assign](/courier/requests#give-it-to-another-rider). Send them even when nobody has a job.
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/riders/locations \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "locations": [
+      { "riderId": "0193b2f4-0000-7000-8000-00000000a101", "lat": 6.6018, "lon": 3.3515, "accuracyM": 12, "capturedAt": "2026-12-24T09:19:58.000Z", "mocked": false }
+    ]
+  }'
+```
+
+{/* contract: sendRiderLocations */}
+```json
+{
+    "success": true,
+    "message": "Locations received",
+    "data": { "results": [{ "riderId": "0193b2f4-0000-7000-8000-00000000a101", "saved": true, "reason": null }] }
+}
+```
+
+Permission: `location:write`. No `Idempotency-Key`: sending a position twice does no harm.
+
+## How often
+
+| Rider | Send |
+| --- | --- |
+| On a job | About every 10 seconds |
+| Free | About every minute |
+
+One call takes **1 to 100 riders**, each rider once. You can send 3,000 positions a minute. Put all your riders in one call, not one call each.
+
+## The fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `riderId` | Yes | Your rider |
+| `lat`, `lon` | Yes | Latitude and longitude |
+| `accuracyM` | No | How exact, in metres, as the phone says |
+| `capturedAt` | No | When the phone measured it. At most **60 seconds** ago, never in the future. Left out: now |
+| `mocked` | No | `true` when the phone says the position is simulated |
+
+**Send what the phone measured. Never make a position up.**
+
+## Each rider is judged alone
+
+The call answers `200` even when some are not saved. Check every entry of `results`: one bad rider does not stop the others.
+
+| `reason` | Meaning | What to do |
+| --- | --- | --- |
+| `null` (`saved: true`) | Saved | Nothing |
+| `PHONE_USED` | The rider's own phone sent a position in the last 60 seconds, and it wins | Nothing. Keep sending |
+| `TOO_SOON` | Less than half a second after the last one | Send less often |
+| `TOO_OLD` | `capturedAt` is over 60 seconds old | Check your clock and your delays |
+| `NOT_USED` | We could not trust this position | Check the phone and its location settings |
+| `RIDER_NOT_FOUND` | No rider of yours has this id | Use an `id` from `GET /api/courier/riders` |
+
+A rider's `lastSeenAt` (in `GET /api/courier/riders`) is `null` when we have nothing from the last 24 hours.
+
+## In stop calls
+
+`arrive`, `complete` and `fail` take a `location` too, and save it as the rider's position. There `capturedAt` can be up to 2 minutes old.
+
+## No positions?
+
+If your system cannot read the rider's real position, let your riders keep the Waysdrop app open, or run their stops in the app. Use this API for requests, choosing riders and following jobs.

@@ -1,0 +1,797 @@
+---
+title: "Courier API: Jobs"
+description: "Requests, jobs and who rides"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+**The life of a job**
+1. `ASSIGNING`: a request. Accept or decline before `expiresAt`.
+2. `PACKAGE_ASSIGNED`: your rider has it. Go to the pickup. You can still change the rider.
+3. `PACKAGE_COLLECTED`: the goods are with the rider.
+4. `IN_TRANSIT`: the rider is on the way to a drop-off, there, or between drop-offs.
+5. The end, one of: `DELIVERED` (all of it), `PARTIALLY_DELIVERED` (some of it), `RETURNED` (all back to the sender).
+
+`CANCELLED` is an end too. A customer or Waysdrop can cancel: tell the rider to stop.
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/courier/jobs/requests` | [Requests your riders can take](#requests-your-riders-can-take) |
+| `GET /api/courier/jobs` | [Your jobs](#your-jobs) |
+| `GET /api/courier/jobs/{jobId}` | [One job, with the address and contacts](#one-job-with-the-address-and-contacts) |
+| `POST /api/courier/jobs/{jobId}/accept` | [Accept a request](#accept-a-request) |
+| `POST /api/courier/jobs/{jobId}/decline` | [Decline a request](#decline-a-request) |
+| `POST /api/courier/jobs/{jobId}/assign` | [Give the job to another of your riders](#give-the-job-to-another-of-your-riders) |
+
+## Requests your riders can take
+
+**`GET /api/courier/jobs/requests`** · operation `listJobRequests`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:read` | 120 a minute per key | nothing more |
+
+Jobs waiting for an answer. Each is listed once, with the riders of yours who can take it (`offers`) and when each offer ends.
+
+Waysdrop chooses who is asked. A rider is asked only when they are `ACTIVE`, ride a vehicle that is `AVAILABLE`, keep job requests switched on in the app, and sent a position in the last 24 hours (`sendRiderLocations`). **An empty list usually means one of these is missing.**
+
+A request leaves the list when it is taken, declined, cancelled or out of time. Use the `job.requested` webhook to hear about new ones at once.
+
+**Permission:** `jobs:read`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `INVALID_CURSOR` | 400 | The `cursor` is not one we gave for this list. | Start again without a cursor. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | No | Only for this rider. Left out: all your riders. |
+| `limit` | integer | No | How many per page, 1 to 50. Default 20. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Anything we did not give answers `INVALID_CURSOR`. Up to 512 characters. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/jobs/requests" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [JobRequestPage](/api-reference/courier/objects#jobrequestpage).
+
+{/* contract: listJobRequests */}
+```json
+{
+    "success": true,
+    "message": "Requests",
+    "data": {
+        "items": [
+            {
+                "object": "job_request",
+                "id": "0193b2f4-0000-7000-8000-00000000d001",
+                "livemode": false,
+                "practice": {
+                    "dropoffCode": "1234",
+                    "wrongCode": "0000",
+                    "standHere": {
+                        "lat": 6.6018,
+                        "lon": 3.3515
+                    },
+                    "standTooFar": {
+                        "lat": 6.7018,
+                        "lon": 3.3515
+                    }
+                },
+                "status": "ASSIGNING",
+                "actions": [
+                    "ACCEPT",
+                    "DECLINE"
+                ],
+                "offers": [
+                    {
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                        "riderName": "Tunde Example",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
+                        "distanceToPickupKm": 3,
+                        "nextJob": false
+                    },
+                    {
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a102",
+                        "riderName": "Amina Example",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
+                        "distanceToPickupKm": 5,
+                        "nextJob": false
+                    }
+                ],
+                "pay": {
+                    "amountMinor": "150000",
+                    "currency": "NGN"
+                },
+                "customerPaysAfterAccept": false,
+                "waitingForPayment": null,
+                "payOnDelivery": false,
+                "isReturn": false,
+                "timing": {
+                    "urgency": "STANDARD",
+                    "from": null,
+                    "to": null,
+                    "timeZone": null
+                },
+                "vehicleType": "Motorcycle",
+                "goods": {
+                    "totalWeight": {
+                        "kg": "0.5",
+                        "quantity": 1
+                    },
+                    "packageTypes": [
+                        "Documents"
+                    ],
+                    "handling": [
+                        "KEEP_DRY"
+                    ],
+                    "deliverWithinMinutes": null,
+                    "highValue": false,
+                    "checkRecipientId": false
+                },
+                "stops": [
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000c001",
+                        "kind": "PICKUP",
+                        "position": 1,
+                        "area": {
+                            "city": "Ikeja",
+                            "state": "Lagos",
+                            "countryCode": "NG"
+                        },
+                        "windowStart": null,
+                        "windowEnd": null
+                    },
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000c002",
+                        "kind": "DROPOFF",
+                        "position": 2,
+                        "area": {
+                            "city": "Yaba",
+                            "state": "Lagos",
+                            "countryCode": "NG"
+                        },
+                        "windowStart": null,
+                        "windowEnd": null
+                    }
+                ],
+                "distanceKm": 12,
+                "createdAt": "2026-12-24T09:00:00.000Z"
+            }
+        ],
+        "page": {
+            "limit": 20,
+            "nextCursor": null
+        }
+    }
+}
+```
+
+## Your jobs
+
+**`GET /api/courier/jobs`** · operation `listJobs`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:read` | 120 a minute per key | nothing more |
+
+Jobs your riders accepted, here or in the app: running ones by default, `state=PAST` for finished and cancelled ones.
+
+No customer details in lists. Call `getJob` for those.
+
+**Permission:** `jobs:read`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `INVALID_CURSOR` | 400 | The `cursor` is not one we gave for this list. | Start again without a cursor. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `state` | `ACTIVE`, `PAST` | No | `ACTIVE`: running jobs. `PAST`: finished and cancelled ones. Default `ACTIVE`. |
+| `riderId` | string (uuid) | No | Only for this rider. Left out: all your riders. |
+| `limit` | integer | No | How many per page, 1 to 50. Default 20. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Anything we did not give answers `INVALID_CURSOR`. Up to 512 characters. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/jobs" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [JobPage](/api-reference/courier/objects#jobpage).
+
+{/* contract: listJobs */}
+```json
+{
+    "success": true,
+    "message": "Jobs",
+    "data": {
+        "items": [
+            {
+                "object": "job",
+                "id": "0193b2f4-0000-7000-8000-00000000d001",
+                "livemode": false,
+                "status": "PACKAGE_ASSIGNED",
+                "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                "actions": [
+                    "ASSIGN"
+                ],
+                "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+                "appOnly": null,
+                "customerDetails": "NOT_INCLUDED",
+                "pay": {
+                    "amountMinor": "150000",
+                    "currency": "NGN"
+                },
+                "isReturn": false,
+                "timing": {
+                    "urgency": "STANDARD",
+                    "from": null,
+                    "to": null,
+                    "timeZone": null
+                },
+                "goods": {
+                    "totalWeight": {
+                        "kg": "0.5",
+                        "quantity": 1
+                    },
+                    "packageTypes": [
+                        "Documents"
+                    ],
+                    "handling": [
+                        "KEEP_DRY"
+                    ],
+                    "deliverWithinMinutes": null,
+                    "highValue": false,
+                    "checkRecipientId": false
+                },
+                "practice": {
+                    "dropoffCode": "1234",
+                    "wrongCode": "0000",
+                    "standHere": {
+                        "lat": 6.6018,
+                        "lon": 3.3515
+                    },
+                    "standTooFar": {
+                        "lat": 6.7018,
+                        "lon": 3.3515
+                    }
+                },
+                "stops": [
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000c001",
+                        "kind": "PICKUP",
+                        "status": "EN_ROUTE",
+                        "position": 1,
+                        "actions": [
+                            "ARRIVE",
+                            "FAIL"
+                        ],
+                        "codeRequired": true,
+                        "area": {
+                            "city": "Ikeja",
+                            "state": "Lagos",
+                            "countryCode": "NG"
+                        },
+                        "customer": null,
+                        "packages": [
+                            {
+                                "id": "0193b2f4-0000-7000-8000-00000000e001",
+                                "name": null,
+                                "description": null,
+                                "quantity": 1,
+                                "packageType": "Documents"
+                            }
+                        ],
+                        "collect": null,
+                        "windowStart": null,
+                        "windowEnd": null,
+                        "arrivedAt": null,
+                        "completedAt": null,
+                        "failedReason": null,
+                        "tripPay": null,
+                        "tripPayReview": null,
+                        "graceEndsAt": null
+                    },
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000c002",
+                        "kind": "DROPOFF",
+                        "status": "PENDING",
+                        "position": 2,
+                        "actions": [],
+                        "codeRequired": true,
+                        "area": {
+                            "city": "Yaba",
+                            "state": "Lagos",
+                            "countryCode": "NG"
+                        },
+                        "customer": null,
+                        "packages": [
+                            {
+                                "id": "0193b2f4-0000-7000-8000-00000000e001",
+                                "name": null,
+                                "description": null,
+                                "quantity": 1,
+                                "packageType": "Documents"
+                            }
+                        ],
+                        "collect": null,
+                        "windowStart": null,
+                        "windowEnd": null,
+                        "arrivedAt": null,
+                        "completedAt": null,
+                        "failedReason": null,
+                        "tripPay": null,
+                        "tripPayReview": null,
+                        "graceEndsAt": null
+                    }
+                ],
+                "createdAt": "2026-12-24T09:00:00.000Z",
+                "updatedAt": "2026-12-24T09:02:00.000Z"
+            }
+        ],
+        "page": {
+            "limit": 20,
+            "nextCursor": null
+        }
+    }
+}
+```
+
+## One job, with the address and contacts
+
+**`GET /api/courier/jobs/{jobId}`** · operation `getJob`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:read` | 240 a minute per key | nothing more |
+
+The only call that gives the customer's address and contact, and only while your company has the job. When it is over they are hidden again.
+
+If the id is a request you have not accepted, `data.object` is `job_request` and there is only the area. The answer is never cached.
+
+**Permission:** `jobs:read`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `JOB_NOT_FOUND` | 404 | No request or job of yours has this id. | Check the id. The request may have ended, or the job may have left your company. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The `id` of a request or job. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [JobOrRequest](/api-reference/courier/objects#joborrequest).
+
+{/* contract: getJob */}
+```json
+{
+    "success": true,
+    "message": "Job",
+    "data": {
+        "object": "job",
+        "id": "0193b2f4-0000-7000-8000-00000000d001",
+        "livemode": false,
+        "status": "PACKAGE_ASSIGNED",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "actions": [
+            "ASSIGN"
+        ],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "appOnly": null,
+        "customerDetails": "VISIBLE",
+        "pay": {
+            "amountMinor": "150000",
+            "currency": "NGN"
+        },
+        "isReturn": false,
+        "timing": {
+            "urgency": "STANDARD",
+            "from": null,
+            "to": null,
+            "timeZone": null
+        },
+        "goods": {
+            "totalWeight": {
+                "kg": "0.5",
+                "quantity": 1
+            },
+            "packageTypes": [
+                "Documents"
+            ],
+            "handling": [
+                "KEEP_DRY"
+            ],
+            "deliverWithinMinutes": null,
+            "highValue": false,
+            "checkRecipientId": false
+        },
+        "practice": {
+            "dropoffCode": "1234",
+            "wrongCode": "0000",
+            "standHere": {
+                "lat": 6.6018,
+                "lon": 3.3515
+            },
+            "standTooFar": {
+                "lat": 6.7018,
+                "lon": 3.3515
+            }
+        },
+        "stops": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c001",
+                "kind": "PICKUP",
+                "status": "EN_ROUTE",
+                "position": 1,
+                "actions": [
+                    "ARRIVE",
+                    "FAIL"
+                ],
+                "codeRequired": true,
+                "area": {
+                    "city": "Ikeja",
+                    "state": "Lagos",
+                    "countryCode": "NG"
+                },
+                "customer": {
+                    "addressLine1": "12 Example Street",
+                    "floor": null,
+                    "landmark": "Opposite the park",
+                    "lat": 6.6018,
+                    "lon": 3.3515,
+                    "contactName": "Ada Example",
+                    "contactPhone": "+2348000000001",
+                    "instructions": "Call at the gate"
+                },
+                "packages": [
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000e001",
+                        "name": "Documents",
+                        "description": "Brown envelope",
+                        "quantity": 1,
+                        "packageType": "Documents"
+                    }
+                ],
+                "collect": null,
+                "windowStart": null,
+                "windowEnd": null,
+                "arrivedAt": null,
+                "completedAt": null,
+                "failedReason": null,
+                "tripPay": null,
+                "tripPayReview": null,
+                "graceEndsAt": null
+            },
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c002",
+                "kind": "DROPOFF",
+                "status": "PENDING",
+                "position": 2,
+                "actions": [],
+                "codeRequired": true,
+                "area": {
+                    "city": "Yaba",
+                    "state": "Lagos",
+                    "countryCode": "NG"
+                },
+                "customer": {
+                    "addressLine1": "5 Sample Road",
+                    "floor": "2nd floor",
+                    "landmark": null,
+                    "lat": 6.5095,
+                    "lon": 3.3711,
+                    "contactName": "Bola Example",
+                    "contactPhone": "+2348000000003",
+                    "instructions": null
+                },
+                "packages": [
+                    {
+                        "id": "0193b2f4-0000-7000-8000-00000000e001",
+                        "name": "Documents",
+                        "description": "Brown envelope",
+                        "quantity": 1,
+                        "packageType": "Documents"
+                    }
+                ],
+                "collect": null,
+                "windowStart": null,
+                "windowEnd": null,
+                "arrivedAt": null,
+                "completedAt": null,
+                "failedReason": null,
+                "tripPay": null,
+                "tripPayReview": null,
+                "graceEndsAt": null
+            }
+        ],
+        "createdAt": "2026-12-24T09:00:00.000Z",
+        "updatedAt": "2026-12-24T09:02:00.000Z"
+    }
+}
+```
+
+## Accept a request
+
+**`POST /api/courier/jobs/{jobId}/accept`** · operation `acceptJob`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:respond` | 30 a minute per key | `Idempotency-Key` header |
+
+Takes the job for one rider from the request's `offers`. The first stop is then on the way; you don't need to call anything for that. It also ends that rider's other requests: when none of your other riders can take one, you get `job.request_closed` for it.
+
+Next: call `getJob` for the address and contacts, and tell the rider. If `status` is `PENDING_PAYMENT`, the customer still has to pay (usually within 20 minutes): don't send the rider yet, and wait for `job.assigned`. If nobody pays in time, the request opens again; the second time, the job is cancelled. The rider who accepted can't accept this job again, not even at a higher price. Another rider of yours can, while `getJob` lists them in `offers`. If it answers `JOB_NOT_FOUND`, none of your riders can.
+
+**Permission:** `jobs:respond`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `ALREADY_ASSIGNED` | 409 | Someone else was first. | Drop the request. With `details.reason`: `PAYMENT_PENDING` means another courier accepted and the customer is paying, so it may open again; `UNPAID` means the request changed, so read it again. Null: it is gone. |
+| `OFFER_NOT_FOUND` | 404 | This rider has no open offer on the job. | Read the request again: another rider may have one. `details.reason` can be `COURIER_BUSY` (has a job) or `COURIER_UNAVAILABLE` (cannot take jobs now). |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The `id` of a request or job. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | A rider from the request's `offers`. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/accept" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+**Answer** `200`
+
+`data` is [AcceptJobResult](/api-reference/courier/objects#acceptjobresult).
+
+{/* contract: acceptJob */}
+```json
+{
+    "success": true,
+    "message": "Job accepted",
+    "data": {
+        "status": "ASSIGNED",
+        "payBy": null,
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "PACKAGE_ASSIGNED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [
+                "ASSIGN"
+            ],
+            "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "status": "EN_ROUTE",
+                    "actions": [
+                        "ARRIVE",
+                        "FAIL"
+                    ]
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "status": "PENDING",
+                    "actions": []
+                }
+            ]
+        }
+    }
+}
+```
+
+## Decline a request
+
+**`POST /api/courier/jobs/{jobId}/decline`** · operation `declineJob`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:respond` | 60 a minute per key | `Idempotency-Key` header |
+
+Ends the offers of the riders you name; your other riders keep theirs. A rider who declined is not asked again unless the price goes up. Declining twice is fine.
+
+If one of the riders has no offer and never had one, nobody is declined and you get `OFFER_NOT_FOUND`.
+
+**Permission:** `jobs:respond`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `OFFER_NOT_FOUND` | 404 | This rider has no open offer on the job. | Read the request again: another rider may have one. `details.reason` can be `COURIER_BUSY` (has a job) or `COURIER_UNAVAILABLE` (cannot take jobs now). |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The `id` of a request or job. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderIds` | array of string (uuid) | Yes | Riders from the request's `offers`. Name all of them to refuse for the company. 1 to 20 items, no repeats. |
+| `reason` | [DeclineReason](/api-reference/courier/objects#declinereason) | No | Why. Optional. |
+| `note` | string | No | More about it, for Waysdrop staff. Optional. Up to 200 characters. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/decline" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderIds":["0193b2f4-0000-7000-8000-00000000a101"],"reason":"NOT_AVAILABLE"}'
+```
+
+**Answer** `200`
+
+`data` is [DeclineJobResult](/api-reference/courier/objects#declinejobresult).
+
+{/* contract: declineJob */}
+```json
+{
+    "success": true,
+    "message": "Request declined",
+    "data": {
+        "declinedRiderIds": [
+            "0193b2f4-0000-7000-8000-00000000a101"
+        ],
+        "remainingRiderIds": []
+    }
+}
+```
+
+## Give the job to another of your riders
+
+**`POST /api/courier/jobs/{jobId}/assign`** · operation `assignJob`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:respond` | 30 a minute per key | `Idempotency-Key` header |
+
+Only when you change your mind: `acceptJob` already chose the first rider. It works while the job is `PACKAGE_ASSIGNED`. After collection the riders hand it over in the app.
+
+The new rider must be free and able to take the job, with a position from the last 24 hours (`sendRiderLocations`), else `RIDER_NOT_ELIGIBLE` with `NO_LOCATION` or `LOCATION_STALE`. The old rider's pickup code stops working at once, so ask for a new one with `getPickupCode`. The customer is told who comes. Your pay stays the same.
+
+`JOB_RIDER_CHANGED` names the rider who has the job now in `details.riderId`. When the job changed during your call, `riderId` can be missing: read the job again.
+
+**Permission:** `jobs:respond`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `JOB_ALREADY_COLLECTED` | 409 | A package was already collected. | The riders hand the job over in the Waysdrop app. |
+| `JOB_NOT_ACTIVE` | 409 | The job is over. | Nothing to do. |
+| `JOB_NOT_FOUND` | 404 | No request or job of yours has this id. | Check the id. The request may have ended, or the job may have left your company. |
+| `JOB_RIDER_CHANGED` | 409 | Another rider has the job now. | Read the job, then decide again. `details.riderId` has it now. |
+| `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `TRANSFER_IN_PROGRESS` | 409 | The riders are handing the job over in the app. | Wait until they finish or cancel it. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The `id` of a request or job. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider who gets the job. |
+| `expectedRiderId` | string (uuid) | Yes | The rider who has it now (the job's `riderId`). If that changed, nothing moves and you get 409 `JOB_RIDER_CHANGED`. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/assign" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a102","expectedRiderId":"0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+**Answer** `200`
+
+`data` is [JobProgress](/api-reference/courier/objects#jobprogress).
+
+{/* contract: assignJob */}
+```json
+{
+    "success": true,
+    "message": "Rider changed",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "PACKAGE_ASSIGNED",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a102",
+        "actions": [
+            "ASSIGN"
+        ],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "stops": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c001",
+                "kind": "PICKUP",
+                "status": "EN_ROUTE",
+                "actions": [
+                    "ARRIVE",
+                    "FAIL"
+                ]
+            },
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c002",
+                "kind": "DROPOFF",
+                "status": "PENDING",
+                "actions": []
+            }
+        ]
+    }
+}
+```
+

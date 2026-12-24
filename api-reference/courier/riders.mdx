@@ -1,0 +1,396 @@
+---
+title: "Courier API: Riders"
+description: "Riders, invitations and positions"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Your riders, invitations and where the riders are.
+
+**The life of an invitation:** `PENDING`, then `ACTIVE` (accepted), `DECLINED` or `EXPIRED` (after 7 days). An active rider who leaves is `DETACHED`.
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/courier/riders` | [Your riders](#your-riders) |
+| `POST /api/courier/riders` | [Invite a rider](#invite-a-rider) |
+| `GET /api/courier/riders/{riderId}` | [One rider](#one-rider) |
+| `PATCH /api/courier/riders/{riderId}` | [Change a rider's job title](#change-a-riders-job-title) |
+| `DELETE /api/courier/riders/{riderId}` | [Remove a rider or withdraw an invitation](#remove-a-rider-or-withdraw-an-invitation) |
+| `POST /api/courier/riders/locations` | [Send your riders' positions](#send-your-riders-positions) |
+
+## Your riders
+
+**`GET /api/courier/riders`** · operation `listRiders`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `riders:manage` | 120 a minute per key | nothing more |
+
+Active riders by default, the owner included. Use `status=PENDING` for open invitations.
+
+**Permission:** `riders:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `INVALID_CURSOR` | 400 | The `cursor` is not one we gave for this list. | Start again without a cursor. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `status` | `PENDING`, `ACTIVE`, `DECLINED`, `EXPIRED` | No | Only riders with this status. Default `ACTIVE`. |
+| `limit` | integer | No | How many per page, 1 to 50. Default 20. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Anything we did not give answers `INVALID_CURSOR`. Up to 512 characters. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/riders" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [RiderPage](/api-reference/courier/objects#riderpage).
+
+{/* contract: listRiders */}
+```json
+{
+    "success": true,
+    "message": "Riders",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000a101",
+                "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+                "status": "ACTIVE",
+                "role": "MEMBER",
+                "name": "Tunde Example",
+                "title": "Rider",
+                "vehicleId": "0193b2f4-0000-7000-8000-00000000b201",
+                "activeJobIds": [],
+                "lastSeenAt": "2026-12-24T08:59:50.000Z",
+                "inviteExpiresAt": null,
+                "createdAt": "2026-12-01T08:00:00.000Z"
+            }
+        ],
+        "page": {
+            "limit": 20,
+            "nextCursor": null
+        }
+    }
+}
+```
+
+## Invite a rider
+
+**`POST /api/courier/riders`** · operation `inviteRider`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `riders:manage` | 20 a minute per key | `Idempotency-Key` header |
+
+The rider must accept in the Waysdrop app within 7 days. Until then `id` is null and they get no jobs.
+
+They need a Waysdrop courier profile, a verified identity, the invited phone or email verified, and no vehicle of their own. If they have no account yet, ask them to make one with that phone or email. `rider.updated` tells you their answer: match it by `invitationId`.
+
+`notice` says whether we tell them. If not, tell them yourself. It never tells whether the phone or email has a Waysdrop account.
+
+Inviting the same phone or email again replaces the earlier invitation. Riders get the normal rider permissions; only the owner can change those, in Waysdrop.
+
+**Permission:** `riders:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `RIDER_ALREADY_ON_TEAM` | 409 | This rider is already on your team. | Find them with `listRiders`. |
+| `RIDER_CONTACT_REQUIRED` | 400 | No `phone` or `email` was sent. | Send at least one. |
+| `RIDER_IS_OWNER` | 409 | This is the company owner. | The owner cannot be invited, changed or removed. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | Yes | Their name, for your list. 1 to 120 characters. |
+| `phone` | string | No | With country code. They must have verified this number on Waysdrop. Pattern `^\+[1-9][0-9]{6,14}$`. |
+| `email` | string (email) | No | They must have verified this address on Waysdrop. Up to 254 characters. |
+| `title` | string | No | Job title. Left out: `Employee`. 1 to 60 characters. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/riders" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Tunde Example","phone":"+2348000000002","title":"Rider"}'
+```
+
+**Answer** `201`
+
+`data` is [InvitedRider](/api-reference/courier/objects#invitedrider).
+
+{/* contract: inviteRider */}
+```json
+{
+    "success": true,
+    "message": "Rider invited",
+    "data": {
+        "id": null,
+        "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+        "status": "PENDING",
+        "role": "MEMBER",
+        "name": "Tunde Example",
+        "title": "Rider",
+        "vehicleId": null,
+        "activeJobIds": [],
+        "lastSeenAt": null,
+        "inviteExpiresAt": "2026-12-08T08:00:00.000Z",
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "notice": "EMAIL"
+    }
+}
+```
+
+## One rider
+
+**`GET /api/courier/riders/{riderId}`** · operation `getRider`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `riders:manage` | 120 a minute per key | nothing more |
+
+By rider id, or by `invitationId`: before they accept you get the open invitation, after it the rider, with their `id`.
+
+**Permission:** `riders:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/riders/0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [Rider](/api-reference/courier/objects#rider).
+
+{/* contract: getRider */}
+```json
+{
+    "success": true,
+    "message": "Rider",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000a101",
+        "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+        "status": "ACTIVE",
+        "role": "MEMBER",
+        "name": "Tunde Example",
+        "title": "Rider",
+        "vehicleId": "0193b2f4-0000-7000-8000-00000000b201",
+        "activeJobIds": [],
+        "lastSeenAt": "2026-12-24T08:59:50.000Z",
+        "inviteExpiresAt": null,
+        "createdAt": "2026-12-01T08:00:00.000Z"
+    }
+}
+```
+
+## Change a rider's job title
+
+**`PATCH /api/courier/riders/{riderId}`** · operation `updateRider`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `riders:manage` | 60 a minute per key | `Idempotency-Key` header |
+
+Only the title can change. Name, phone and photo belong to the rider. To give them a vehicle, use `updateVehicle`. An invitation cannot be changed: send a new one.
+
+**Permission:** `riders:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `RIDER_IS_OWNER` | 409 | This is the company owner. | The owner cannot be invited, changed or removed. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | string | Yes | New job title. 1 to 60 characters. |
+
+**Example**
+
+```bash cURL
+curl -X PATCH "https://api.waysdrop.com/api/courier/riders/0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Senior rider"}'
+```
+
+**Answer** `200`
+
+`data` is [Rider](/api-reference/courier/objects#rider).
+
+{/* contract: updateRider */}
+```json
+{
+    "success": true,
+    "message": "Rider changed",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000a101",
+        "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+        "status": "ACTIVE",
+        "role": "MEMBER",
+        "name": "Tunde Example",
+        "title": "Senior rider",
+        "vehicleId": "0193b2f4-0000-7000-8000-00000000b201",
+        "activeJobIds": [],
+        "lastSeenAt": "2026-12-24T08:59:50.000Z",
+        "inviteExpiresAt": null,
+        "createdAt": "2026-12-01T08:00:00.000Z"
+    }
+}
+```
+
+## Remove a rider or withdraw an invitation
+
+**`DELETE /api/courier/riders/{riderId}`** · operation `removeRider`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `riders:manage` | 30 a minute per key | `Idempotency-Key` header |
+
+Their vehicle becomes free. Past jobs stay in your lists. To withdraw an invitation, send its `invitationId`.
+
+**Permission:** `riders:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `RIDER_HAS_ACTIVE_JOB` | 409 | The rider has a job. | Finish it, or move it with `assignJob`, then try again. |
+| `RIDER_IS_OWNER` | 409 | This is the company owner. | The owner cannot be invited, changed or removed. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider's `id`, or the `invitationId`. To read a rider, the `invitationId` also works after they accept; to withdraw, only while the invitation is open. |
+
+**Example**
+
+```bash cURL
+curl -X DELETE "https://api.waysdrop.com/api/courier/riders/0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+**Answer** `200`
+
+`data` is [RemovedRider](/api-reference/courier/objects#removedrider).
+
+{/* contract: removeRider */}
+```json
+{
+    "success": true,
+    "message": "Rider removed",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000a101",
+        "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+        "status": "DETACHED"
+    }
+}
+```
+
+## Send your riders' positions
+
+**`POST /api/courier/riders/locations`** · operation `sendRiderLocations`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `location:write` | 60 a minute per key | nothing more |
+
+Up to 100 riders in one call. Send about every 10 seconds for a rider on a job, and every minute for a free one. Without positions your riders get no requests, so send them even when nobody has a job.
+
+Each entry is judged alone, so one bad rider does not stop the others. Send what the phone measured and never make a position up.
+
+The rider's own phone wins: if their Waysdrop app sent a position in the last 60 seconds, yours is not used (`PHONE_USED`). That is normal; keep sending. No `Idempotency-Key` here: sending a position twice does no harm.
+
+**Permission:** `location:write`.
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `locations` | array of [RiderLocationEntry](/api-reference/courier/objects#riderlocationentry) | Yes | 1 to 100 entries, each rider once. 1 to 100 items. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/riders/locations" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"locations":[{"riderId":"0193b2f4-0000-7000-8000-00000000a101","lat":6.6018,"lon":3.3515,"accuracyM":12,"capturedAt":"2026-12-24T09:19:58.000Z","mocked":false}]}'
+```
+
+**Answer** `200`
+
+`data` is [RiderLocationsResult](/api-reference/courier/objects#riderlocationsresult).
+
+{/* contract: sendRiderLocations */}
+```json
+{
+    "success": true,
+    "message": "Locations received",
+    "data": {
+        "results": [
+            {
+                "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                "saved": true,
+                "reason": null
+            }
+        ]
+    }
+}
+```
+

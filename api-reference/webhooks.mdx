@@ -1,6 +1,6 @@
 # Webhook endpoints
 
-Create and manage the endpoints that receive [webhooks](/get-started/webhooks). Every route authenticates with a **secret** API key in the `api-key` header (`wsp_live_…` or `wsp_staging_…`); public keys are refused. Endpoints belong to the environment of the key. Errors use the [problem format](/get-started/errors#error-format).
+Create and manage the endpoints that receive [webhooks](/get-started/webhooks). Every route authenticates with a **secret** API key in the `api-key` header (`wsp_live_…` or `wsp_staging_…`); public keys are refused. Endpoints belong to the environment of the key. Errors use the [problem format](/get-started/errors#error-format). A refused key or limit says why in `details.reason`: see [API key errors](/get-started/errors#api-key-errors).
 
 Base path: `/v2/webhooks`.
 

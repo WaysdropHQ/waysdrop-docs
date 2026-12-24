@@ -1,0 +1,444 @@
+---
+title: "Price offers"
+description: "Let a shopper ask for a lower price, and buy at the price you agree"
+---
+
+A shopper sees an item for NGN 12,500 and offers NGN 11,000. Your store says yes, says no, or names another price. If you agree, the shopper buys at that price.
+
+**Do not mix these up:** [offers](/storefront/catalogue#offers) are promotions for everyone. A **price offer** is one shopper asking about one item.
+
+You choose whether your store takes price offers, and your team answers them, **in the Waysdrop app or store website**. This API is only the shopper's side.
+
+<Note>
+The SDK methods on this page (`priceOffers`) need **SDK 2.5.0, which is not published yet**. Until then, call the routes directly: the cURL examples work today.
+</Note>
+
+## The steps
+
+1. Show an "Offer a price" button on products with `takesPriceOffers: true`.
+2. Sign the shopper in **with a phone number**.
+3. Ask for the **bounds**: the lowest and highest price they may offer.
+4. **Make** the offer.
+5. Wait for the store: [`price_offer.updated`](/storefront/events#price-offer-events) tells you.
+6. The shopper accepts, names a last price, or stops.
+7. When `canOrder` is `true`, **quote and order** with the `priceOfferId`.
+
+<CodeGroup>
+
+```bash cURL
+# 3. what may be offered
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/price-offers/bounds?variantId=$VARIANT_ID&quantity=2" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN"
+
+# 4. offer NGN 11,000 for ONE, for 2 of them
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/price-offers" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
+  -H "Idempotency-Key: offer-8812-1" -H "Content-Type: application/json" \
+  -d '{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 2, "unitPriceMinor": "1100000" }'
+
+# later: how it stands now
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/price-offers/$OFFER_ID" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN"
+```
+
+```typescript Node.js
+const item = { variantId, quantity: 2 };
+const bounds = await sf.priceOffers.bounds(storeId, item, { shopperToken });
+// let the shopper pick a price from bounds.minUnitPrice to bounds.maxUnitPrice, then:
+const offer = await sf.priceOffers.make(
+    storeId,
+    { ...item, unitPriceMinor: "1100000" }, // the price for ONE
+    { shopperToken, idempotencyKey: offerKey },
+);
+// later, when price_offer.updated arrives or the shopper comes back:
+const latest = await sf.priceOffers.get(storeId, offer.id, { shopperToken });
+if (latest.canOrder) {
+    const items = [{ variantId, quantity: latest.quantity, priceOfferId: latest.id }];
+    const quote = await sf.orders.quote(storeId, { items, delivery }, { shopperToken });
+}
+```
+
+```python Python
+bounds = sf.price_offers.bounds(
+    store_id, variant_id=variant_id, quantity=2, shopper_token=shopper_token
+)
+# let the shopper pick a price from bounds["minUnitPrice"] to bounds["maxUnitPrice"], then:
+offer = sf.price_offers.make(
+    store_id,
+    {"variantId": variant_id, "quantity": 2, "unitPriceMinor": "1100000"},  # the price for ONE
+    shopper_token=shopper_token,
+    idempotency_key=offer_key,
+)
+# later, when price_offer.updated arrives or the shopper comes back:
+latest = sf.price_offers.get(store_id, offer["id"], shopper_token=shopper_token)
+if latest["canOrder"]:
+    items = [{"variantId": variant_id, "quantity": latest["quantity"], "priceOfferId": latest["id"]}]
+    quote = sf.orders.quote(
+        store_id, {"items": items, "delivery": delivery}, shopper_token=shopper_token
+    )
+```
+
+```go Go
+shopper := waysdrop.StorefrontCallOptions{ShopperToken: shopperToken}
+item := waysdrop.BagItemVariant(variantID, 2)
+bounds, err := sf.PriceOffers.Bounds(storeID, item, shopper)
+if err != nil {
+    return err
+}
+// let the shopper pick a price from bounds.MinUnitPrice to bounds.MaxUnitPrice, then:
+offer, err := sf.PriceOffers.Make(storeID, item, "1100000", waysdrop.StorefrontCallOptions{ // the price for ONE
+    ShopperToken: shopperToken, IdempotencyKey: offerKey,
+})
+if err != nil {
+    return err
+}
+// later, when price_offer.updated arrives or the shopper comes back:
+latest, err := sf.PriceOffers.Get(storeID, offer.ID, shopper)
+if err != nil {
+    return err
+}
+if latest.CanOrder {
+    items := []waysdrop.StorefrontBagItem{waysdrop.BagItemVariant(variantID, latest.Quantity).AtPriceOffer(latest.ID)}
+    quote, err := sf.Orders.Quote(storeID, waysdrop.StorefrontQuoteRequest{Items: items, Delivery: delivery}, shopper)
+    if err != nil {
+        return err
+    }
+    fmt.Println(quote.Orderable)
+}
+```
+
+```php PHP
+$item = ['variantId' => $variantId, 'quantity' => 2];
+$bounds = $sf->priceOffers->bounds($storeId, $item, $shopperToken);
+// let the shopper pick a price from $bounds['minUnitPrice'] to $bounds['maxUnitPrice'], then:
+$offer = $sf->priceOffers->make(
+    $storeId,
+    $item + ['unitPriceMinor' => '1100000'], // the price for ONE
+    $shopperToken,
+    $offerKey,
+);
+// later, when price_offer.updated arrives or the shopper comes back:
+$latest = $sf->priceOffers->get($storeId, $offer['id'], $shopperToken);
+if ($latest['canOrder']) {
+    $items = [['variantId' => $variantId, 'quantity' => $latest['quantity'], 'priceOfferId' => $latest['id']]];
+    $quote = $sf->orders->quote($storeId, ['items' => $items, 'delivery' => $delivery], $shopperToken);
+}
+```
+
+```rust Rust
+let item = StorefrontPriceOfferItem::variant(&variant_id, 2);
+let bounds = sf.price_offers().bounds(&store_id, &item, &shopper_token).await?;
+// let the shopper pick a price from bounds.min_unit_price to bounds.max_unit_price, then:
+let request = StorefrontMakePriceOfferRequest {
+    item,
+    unit_price_minor: "1100000".into(), // the price for ONE
+    options: None,
+};
+let offer = sf.price_offers().make(&store_id, &request, &shopper_token, &offer_key).await?;
+// later, when price_offer.updated arrives or the shopper comes back:
+let latest = sf.price_offers().get(&store_id, &offer.id, &shopper_token).await?;
+if latest.can_order {
+    let items =
+        vec![StorefrontBagItem::variant(&variant_id, latest.quantity).with_price_offer_id(&latest.id)];
+    let request = StorefrontQuoteRequest { items, codes: None, delivery: Some(delivery) };
+    let quote = sf.orders().quote(&store_id, &request, Some(&shopper_token)).await?;
+}
+```
+
+```dart Dart
+final item = StorefrontPriceOfferItem.variant(variantId, quantity: 2);
+final bounds = await sf.priceOffers.bounds(storeId, item, shopperToken: shopperToken);
+// let the shopper pick a price from bounds.minUnitPrice to bounds.maxUnitPrice, then:
+final offer = await sf.priceOffers.make(
+  storeId,
+  StorefrontMakePriceOfferRequest(item: item, unitPriceMinor: '1100000'), // the price for ONE
+  shopperToken: shopperToken,
+  idempotencyKey: offerKey,
+);
+// later, when price_offer.updated arrives or the shopper comes back:
+final latest = await sf.priceOffers.get(storeId, offer.id, shopperToken: shopperToken);
+if (latest.canOrder) {
+  final items = [
+    StorefrontBagItem.variant(variantId, quantity: latest.quantity, priceOfferId: latest.id),
+  ];
+  final quote = await sf.orders.quote(
+    storeId,
+    StorefrontQuoteRequest(items: items, delivery: delivery),
+    shopperToken: shopperToken,
+  );
+}
+```
+
+</CodeGroup>
+
+The bounds:
+
+{/* contract: getStorefrontPriceOfferBounds */}
+```json
+{
+    "success": true,
+    "message": "Price offer bounds",
+    "data": {
+        "productId": "0193b2f4-0000-7000-8000-00000000e201",
+        "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+        "quantity": 2,
+        "listUnitPrice": { "amountMinor": "1250000", "currency": "NGN" },
+        "minUnitPrice": { "amountMinor": "625000", "currency": "NGN" },
+        "maxUnitPrice": { "amountMinor": "1237500", "currency": "NGN" },
+        "step": { "amountMinor": "12500", "currency": "NGN" },
+        "triesLeft": { "left": 3, "max": 3, "from": null },
+        "windows": { "storeReplyHours": 12, "customerReplyHours": 12, "holdHours": 24 }
+    }
+}
+```
+
+`minUnitPrice` is Waysdrop's rule for every store. It says nothing about the lowest price your store would take.
+
+After the store answered with NGN 11,800:
+
+{/* contract: getStorefrontPriceOffer */}
+```json
+{
+    "success": true,
+    "message": "Price offer",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000f401",
+        "status": "AWAITING_CUSTOMER",
+        "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+        "productId": "0193b2f4-0000-7000-8000-00000000e201",
+        "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+        "name": "Cotton Boxers",
+        "image": null,
+        "variantNames": ["M"],
+        "options": [],
+        "quantity": 2,
+        "listUnitPrice": { "amountMinor": "1250000", "currency": "NGN" },
+        "shopperLastPrice": { "amountMinor": "1100000", "currency": "NGN" },
+        "storeLastPrice": { "amountMinor": "1180000", "currency": "NGN" },
+        "agreedUnitPrice": null,
+        "replyBy": "2026-12-11T06:00:00.000Z",
+        "holdUntil": null,
+        "windows": { "storeReplyHours": 12, "customerReplyHours": 12, "holdHours": 24 },
+        "declineReason": null,
+        "counterRange": {
+            "min": { "amountMinor": "1112500", "currency": "NGN" },
+            "max": { "amountMinor": "1167500", "currency": "NGN" }
+        },
+        "actions": ["ACCEPT", "DECLINE", "COUNTER"],
+        "canOrder": false,
+        "orderId": null,
+        "tryAgain": null,
+        "history": [
+            {
+                "by": "SHOPPER",
+                "action": "OFFER",
+                "unitPrice": { "amountMinor": "1100000", "currency": "NGN" },
+                "at": "2026-12-10T10:00:00.000Z"
+            },
+            {
+                "by": "STORE",
+                "action": "COUNTER",
+                "unitPrice": { "amountMinor": "1180000", "currency": "NGN" },
+                "at": "2026-12-10T18:00:00.000Z"
+            }
+        ],
+        "createdAt": "2026-12-10T10:00:00.000Z"
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**Bounds**
+
+| Field | Meaning |
+| --- | --- |
+| `productId`<br />UUID | The product. |
+| `variantId`<br />UUID or null | null for a product without variants. |
+| `quantity`<br />whole number | The quantity you asked about. |
+| `listUnitPrice`<br />money | The normal price for one. |
+| `minUnitPrice`<br />money | Waysdrop's rule for every store, never the store's own lowest price. |
+| `maxUnitPrice`<br />money | The highest price an offer may name: one `step` below the normal price. |
+| `step`<br />money | The smallest move between two prices in the negotiation. |
+| `triesLeft`<br />object | Offers the shopper can still make on this product today. |
+| `triesLeft.left`<br />whole number | 0: the shopper must wait until `from`. |
+| `triesLeft.max`<br />whole number | Offers allowed on one product in a day. |
+| `triesLeft.from`<br />date-time or null | With none left, when the next one opens. |
+| `windows`<br />object | How long each side would have. |
+
+**Offer you make**
+
+| Field | Meaning |
+| --- | --- |
+| `variantId`<br />UUID | The variant, when the product has variants. |
+| `productId`<br />UUID | The product, only when it has no variants. |
+| `quantity`<br />whole number (1 to 999), **required** | How many the shopper wants. An agreed price is good only for exactly this many. |
+| `options`<br />list of object (0 to 20 entries) | Add-ons of the product (not its size or colour). |
+| `options[].optionId`<br />UUID, **required** | The add-on group. |
+| `options[].itemIds`<br />list of UUID (0 to 20 entries), **required** | What was picked in that group. |
+| `unitPriceMinor`<br />text, **required** | The price for one, in minor units of the listed price's currency. |
+
+**Price offer**
+
+| Field | Meaning |
+| --- | --- |
+| `id`<br />UUID | Send it as `priceOfferId` to buy at the agreed price. |
+| `status`<br />text | Open: `AWAITING_STORE`, `AWAITING_CUSTOMER`, `ACCEPTED`. Ended: `USED` (its order was paid), `LAPSED` (not used in time), `DECLINED`, `WITHDRAWN`, `EXPIRED` (nobody answered in time), `CANCELLED` (the product can no longer be bought). Treat an unknown value as ended. |
+| `branchId`<br />UUID | The store or branch that sells the item. |
+| `productId`<br />UUID | The product. |
+| `variantId`<br />UUID or null | null for a product without variants. |
+| `name`<br />text | The product's name. |
+| `image`<br />text or null | The address of a picture. null when there is none. |
+| `variantNames`<br />list of text | The variant's values, such as `["M", "Black"]`. |
+| `options`<br />list of object | The add-ons the offer was made with. Send them back to buy. |
+| `options[].optionId`<br />UUID | The add-on group. |
+| `options[].itemIds`<br />list of UUID | What was picked in that group. |
+| `quantity`<br />whole number | The price is only for exactly this many. |
+| `listUnitPrice`<br />money | The normal price for one when the offer was made. |
+| `shopperLastPrice`<br />money or null | The last price for one the shopper named. |
+| `storeLastPrice`<br />money or null | The last price for one the store named. null when it named none. |
+| `agreedUnitPrice`<br />money or null | The agreed price for one. null until both sides agree. |
+| `replyBy`<br />date-time or null | Whoever's turn it is answers before this. |
+| `holdUntil`<br />date-time or null | The agreed price can be bought until this. |
+| `windows`<br />object | How long each side has. Fixed when the offer was made. |
+| `declineReason`<br />text or null | `PRICE_TOO_LOW`, `OUT_OF_STOCK`, `NOT_AVAILABLE`, `PRICE_TOO_HIGH` or `OTHER`. Show an unknown value as `OTHER`. |
+| `counterRange`<br />object or null | The prices the shopper may answer with; null when they cannot. |
+| `counterRange.min`<br />money | The lowest price for one the shopper may name. |
+| `counterRange.max`<br />money | The highest price for one the shopper may name. |
+| `actions`<br />list of `ACCEPT`, `COUNTER`, `DECLINE`, `WITHDRAW` | What the shopper can do now. |
+| `canOrder`<br />true or false | Send `priceOfferId` with the item to buy at the agreed price. |
+| `orderId`<br />UUID or null | The unpaid order that holds the agreed price. If it is cancelled the price is free again. |
+| `tryAgain`<br />object or null | Whether the shopper can make another offer on the item; null unless this one ended without a sale. |
+| `tryAgain.allowed`<br />true or false | true: the shopper may make another offer now. |
+| `tryAgain.from`<br />date-time or null | From when they may. null when that is now, or not known. |
+| `tryAgain.reason`<br />text or null | `ALREADY_OPEN`, `NOT_OFFERED` or a `details.limit` value of `PRICE_OFFER_LIMIT`. |
+| `tryAgain.left`<br />whole number | Offers left on this product today. |
+| `history`<br />list of object | Oldest first; each price, then how it ended. |
+| `history[].by`<br />`SHOPPER`, `STORE`, `SYSTEM` | `SYSTEM`: time ran out, or Waysdrop ended it. |
+| `history[].action`<br />text | What happened. |
+| `history[].unitPrice`<br />money or null | The price for one. null for a step without a price. |
+| `history[].at`<br />date-time | When it happened. |
+| `createdAt`<br />date-time | When the shopper made the offer. |
+
+</Accordion>
+
+## What each state means
+
+| `status` | Whose turn | What to show |
+| --- | --- | --- |
+| `AWAITING_STORE` | The store, until `replyBy` | "Waiting for the store" |
+| `AWAITING_CUSTOMER` | The shopper, until `replyBy` | The store's price (`storeLastPrice`) and a button for each of `actions` |
+| `ACCEPTED` | The shopper, until `holdUntil` | "Buy now for `agreedUnitPrice`" |
+| `USED` | Nobody | It was bought |
+| `DECLINED` | Nobody | "The store said no", or the shopper did |
+| `WITHDRAWN` | Nobody | The shopper took it back |
+| `EXPIRED` | Nobody | Nobody answered in time |
+| `LAPSED` | Nobody | The agreed price was not used in time |
+| `CANCELLED` | Nobody | The product can no longer be bought |
+
+How long each side has is in `windows`, in hours. Always show the real times (`replyBy`, `holdUntil`), not a fixed number: Waysdrop can change the windows.
+
+When an offer ended without a sale, `tryAgain` says whether the shopper may make another one, and from when.
+
+An offer can come back already answered: your store may have an automatic answer switched on.
+
+## Let the shopper answer
+
+Show only what is in `actions`. Each answer is its own route, needs an `Idempotency-Key`, and returns the offer as it is now.
+
+| `actions` | Route | Body |
+| --- | --- | --- |
+| `ACCEPT` | `POST …/price-offers/{offerId}/accept` | None |
+| `COUNTER` | `POST …/price-offers/{offerId}/counter` | `{ "unitPriceMinor": "1150000" }`, within `counterRange` |
+| `DECLINE` | `POST …/price-offers/{offerId}/decline` | Optional: `{ "reason": "PRICE_TOO_HIGH", "note": "…" }` |
+| `WITHDRAW` | `POST …/price-offers/{offerId}/withdraw` | None |
+
+```bash
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/price-offers/$OFFER_ID/accept" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
+  -H "Idempotency-Key: offer-8812-accept"
+```
+
+There are at most three prices: the shopper's, the store's, and the shopper's last one. After that the store can only say yes or no.
+
+## Buy at the agreed price
+
+Send `priceOfferId` with the item, in the quote **and** in the order, with exactly the same variant, options and quantity:
+
+{/* contract: StorefrontQuoteRequest */}
+```json
+{
+    "items": [
+        {
+            "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+            "quantity": 2,
+            "priceOfferId": "0193b2f4-0000-7000-8000-00000000f401"
+        }
+    ],
+    "delivery": { "method": "DELIVERY", "address": { "address": "1 Example Road, Ikeja, Lagos" }, "speed": "STANDARD" }
+}
+```
+
+- **Agreed price or nothing.** Waysdrop never quietly charges the full price instead. If the offer cannot be used, the quote has `orderable: false` and the order is refused.
+- **It works once.** An unpaid order holds it (`orderId` on the offer). If that order is cancelled, the price is free again until `holdUntil`.
+- **Cheaper now?** If the item costs less than the agreed price today, the shopper pays the lower price and keeps the offer.
+- **No stacking.** Other offers and codes do not lower this item further.
+
+When it cannot be used, the reason is in `issue.reason` (quote) or `details.reason` (order):
+
+| Reason | Meaning | What to do |
+| --- | --- | --- |
+| `EXPIRED` | The agreed price ran out, or was used | Sell at the normal price, or let them offer again |
+| `QUANTITY_CHANGED` | The quantity is not the agreed one | Use `quantity` from the offer |
+| `PRODUCT_CHANGED` | Another variant or other options, or the product changed | Use `variantId` and `options` from the offer |
+| `CURRENCY` | It was agreed in another currency | Order in the offer's currency |
+| `IN_USE` | An unpaid order holds it | Send the shopper to that order's `paymentUrl` |
+
+## Why was it refused?
+
+**`409 PRICE_OFFER_UNAVAILABLE`:** the item takes no price offer now. `details.reason`:
+
+| Reason | Meaning |
+| --- | --- |
+| `STORE_OFF`, `NOT_OFFERABLE` | The store does not take price offers, or not on this product |
+| `ON_DEAL` | It is already on a deal. Offers open again when the deal ends |
+| `PRICE_TOO_LOW_TO_OFFER` | The price is too low to negotiate |
+| `CURRENCY`, `PRICE_UNAVAILABLE` | There is no usable price for it now |
+| `NO_PERSONAL_PROFILE` | The account has no personal profile. The shopper needs another account |
+| `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `VARIANT_UNAVAILABLE` and others | It cannot be bought now |
+
+**`PRICE_OFFER_REFUSED`:** this step is not possible. `details.reason`:
+
+| Reason | Status | What to do |
+| --- | --- | --- |
+| `ALREADY_OPEN` | 409 | They have an open offer on this item: show it |
+| `PRICE_OUT_OF_RANGE` | 422 | Use a price between `details.minUnitPriceMinor` and `details.maxUnitPriceMinor` |
+| `NOT_YOUR_TURN`, `NO_MORE_COUNTERS` | 422 | Read the offer again and show its `actions` |
+| `REPLY_WINDOW_OVER`, `FINAL` | 409 | It is over. Read the offer again |
+| `IN_CHECKOUT` | 422 | An unpaid order holds it |
+| `AMOUNT`, `DECLINE_REASON`, `DECLINE_NOTE` | 400 | The price, reason or note is not valid |
+
+**`409 PRICE_OFFER_CHANGED`:** the other side moved first. Read the offer again.
+
+**`429 PRICE_OFFER_LIMIT`:** too many offers. `Retry-After` and `details.retryAfterSeconds` say how long to wait, except for `TOO_MANY_LIVE`. `details.limit`:
+
+| Limit | Meaning |
+| --- | --- |
+| `TOO_MANY_LIVE` | Too many open offers at once. There is no wait to count down: one must end first (withdrawn, declined, used or expired) |
+| `DAILY_LIMIT` | Too many offers today |
+| `PRODUCT_DAILY_LIMIT` | Too many on this product today. `triesLeft` in the bounds shows how many are left |
+| `STORE_DAILY_LIMIT` | Too many to this store today |
+| `PRODUCT_COOLDOWN` | Too soon after the last offer on this product |
+| `STORE_BUSY` | The store has received its most for today |
+
+Accepting an offer can answer `409 PRICE_OFFER_UNAVAILABLE` too, when the item cannot be bought any more (`details.reason`, `details.available`).
+
+**Also from the bounds and from making an offer:**
+
+| Code | Meaning |
+| --- | --- |
+| `409 OWN_STORE_PURCHASE` | The shopper owns or works for this store |
+| `422 ADDRESS_OUT_OF_SERVICE_AREA` | We do not serve the shopper's country |
+| `503 PRICING_UNAVAILABLE` | No price or exchange rate right now. Try again in a moment |
+
+Handle a reason you do not know like the general case: read the offer again and show its state.

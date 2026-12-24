@@ -1,0 +1,99 @@
+---
+title: "Courier API overview"
+description: "Run your courier company's Waysdrop jobs from your own system: what the API does, what you need, and every route"
+---
+
+You run a courier company on Waysdrop. The Courier API lets **your own system** do what your dispatchers and riders do in the Waysdrop app: get job requests, accept them, choose the rider, finish each stop, and keep your riders and vehicles up to date. The app keeps working and shows the same jobs.
+
+<Note>
+**Version 1 is package deliveries only.** Store orders, errands, offering your own price, sorting-centre routes, handing a job to another rider after collection, and border charges are not in this API. Your riders do those in the app.
+</Note>
+
+<Columns cols={2}>
+    <Card title="Quickstart" icon="bolt" href="/courier/quickstart">
+        Your first call in five minutes, then a whole practice job.
+    </Card>
+    <Card title="How it works" icon="route" href="/courier/how-it-works">
+        Who is who, and every state a job can be in.
+    </Card>
+    <Card title="Why did I get this error?" icon="triangle-exclamation" href="/courier/errors">
+        Every error code, what it means and what to do.
+    </Card>
+    <Card title="Going live" icon="rocket" href="/courier/going-live">
+        What to check before real jobs arrive.
+    </Card>
+</Columns>
+
+## What you need
+
+| You need | Details |
+| --- | --- |
+| A courier company on Waysdrop | The person who owns it makes the API keys, on the courier website |
+| A server | Keys work from your own server only, never from a web page or a phone app |
+| Riders' positions | Real positions from their phones. They get no job requests without them |
+| A public `https` address | Optional at first. Webhooks tell you about new jobs at once |
+
+## The address
+
+Everything is at `https://api.waysdrop.com`, for test keys and live keys. The key decides which one you get:
+
+| Key | What it works with |
+| --- | --- |
+| `wsc_test_…` | Practice jobs, two invented riders and their vehicles. Rings nobody, moves no money |
+| `wsc_live_…` | Your real jobs, riders and vehicles. The owner asks for [live access](/courier/keys#live-access) first |
+
+## Guides
+
+| Page | What it answers |
+| --- | --- |
+| [Quickstart](/courier/quickstart) | How do I make my first call and run one job? |
+| [How it works](/courier/how-it-works) | Who is who? What can happen to a job? |
+| [Keys and permissions](/courier/keys) | How do I make a key, and get live access? |
+| [Requests, answers and retries](/courier/basics) | What do calls share: money, dates, lists, idempotency? |
+| [Answer requests](/courier/requests) | How do I accept, decline and choose the rider? |
+| [Run a job](/courier/running-a-job) | How does a rider pick up, deliver and prove it? |
+| [When something goes wrong](/courier/problems) | Failed pickup or drop-off, cancelled, moved address |
+| [Send positions](/courier/positions) | How often, and what gets refused? |
+| [Riders and vehicles](/courier/riders-and-vehicles) | How do I invite riders and add vehicles? |
+| [Pay](/courier/pay) | What do I earn, and when? |
+| [Webhooks](/courier/webhooks) and [events](/courier/events) | How does Waysdrop tell my system? |
+| [Practice mode](/courier/practice) | How do I test everything alone? |
+| [Limits](/courier/limits) | How many calls can I make? |
+| [Errors](/courier/errors) and [common mistakes](/courier/common-mistakes) | Why did this fail? |
+| [Going live](/courier/going-live) and [changelog](/courier/changelog) | Before real jobs; what changed |
+
+## Every route
+
+All paths start with `/api/courier`. "Key" means an [`Idempotency-Key`](/courier/basics#safe-retries) header is required. The full fields of every route are in the [API reference](/api-reference/courier/jobs).
+
+| Route | What it does | Permission | Needs |
+| --- | --- | --- | --- |
+| `GET /api/courier/me` | [Check your key](/api-reference/courier/account#check-your-key) | any | |
+| `GET /api/courier/jobs/requests` | [Requests your riders can take](/courier/requests#see-requests) | `jobs:read` | |
+| `GET /api/courier/jobs` | [Your running and past jobs](/courier/running-a-job#list-your-jobs) | `jobs:read` | |
+| `GET /api/courier/jobs/{jobId}` | [One job, with address and contacts](/courier/running-a-job#read-the-job) | `jobs:read` | |
+| `POST /api/courier/jobs/{jobId}/accept` | [Accept a request](/courier/requests#accept) | `jobs:respond` | Key |
+| `POST /api/courier/jobs/{jobId}/decline` | [Decline a request](/courier/requests#decline) | `jobs:respond` | Key |
+| `POST /api/courier/jobs/{jobId}/assign` | [Give the job to another rider](/courier/requests#give-it-to-another-rider) | `jobs:respond` | Key |
+| `POST /api/courier/stops/{stopId}/on-the-way` | [The rider is on the way](/courier/running-a-job#on-the-way) | `jobs:run` | Key |
+| `POST /api/courier/stops/{stopId}/arrive` | [The rider arrived](/courier/running-a-job#arrive) | `jobs:run` | Key |
+| `GET /api/courier/stops/{stopId}/pickup-code` | [The code to show at a pickup](/courier/running-a-job#the-pickup-code) | `jobs:run` | |
+| `POST /api/courier/proofs` | [Upload a photo or signature](/courier/running-a-job#proofs) | `jobs:run` | Key |
+| `POST /api/courier/stops/{stopId}/complete` | [Finish a stop](/courier/running-a-job#drop-off) | `jobs:run` | Key |
+| `POST /api/courier/stops/{stopId}/fail` | [The stop could not be done](/courier/problems) | `jobs:run` | Key |
+| `GET /api/courier/riders` | [Your riders](/courier/riders-and-vehicles#riders) | `riders:manage` | |
+| `POST /api/courier/riders` | [Invite a rider](/courier/riders-and-vehicles#invite-a-rider) | `riders:manage` | Key |
+| `GET /api/courier/riders/{riderId}` | [One rider](/courier/riders-and-vehicles#riders) | `riders:manage` | |
+| `PATCH /api/courier/riders/{riderId}` | [Change a rider's job title](/courier/riders-and-vehicles#change-or-remove) | `riders:manage` | Key |
+| `DELETE /api/courier/riders/{riderId}` | [Remove a rider or an invitation](/courier/riders-and-vehicles#change-or-remove) | `riders:manage` | Key |
+| `POST /api/courier/riders/locations` | [Send your riders' positions](/courier/positions) | `location:write` | |
+| `GET /api/courier/vehicle-types` | [The kinds of vehicle](/courier/riders-and-vehicles#add-a-vehicle) | `vehicles:manage` | |
+| `POST /api/courier/vehicle-photos` | [Upload a photo of a vehicle](/courier/riders-and-vehicles#add-a-vehicle) | `vehicles:manage` | Key |
+| `GET /api/courier/vehicles` | [Your vehicles](/courier/riders-and-vehicles#vehicles) | `vehicles:manage` | |
+| `POST /api/courier/vehicles` | [Add a vehicle](/courier/riders-and-vehicles#add-a-vehicle) | `vehicles:manage` | Key |
+| `GET /api/courier/vehicles/{vehicleId}` | [One vehicle](/courier/riders-and-vehicles#vehicles) | `vehicles:manage` | |
+| `PATCH /api/courier/vehicles/{vehicleId}` | [Change a vehicle or its rider](/courier/riders-and-vehicles#give-it-to-a-rider) | `vehicles:manage` | Key |
+| `DELETE /api/courier/vehicles/{vehicleId}` | [Remove a vehicle](/courier/riders-and-vehicles#change-or-remove-1) | `vehicles:manage` | Key |
+| `POST /api/courier/practice/jobs` | [Make a practice job](/courier/practice) | `jobs:respond` | Key, test key |
+| `POST /api/courier/practice/jobs/{jobId}/events` | [Play the other side](/courier/practice#events) | `jobs:respond` | Key, test key |
+| `GET /api/courier/practice/events` | [See your practice events](/courier/practice#see-the-events) | `jobs:read` | test key |

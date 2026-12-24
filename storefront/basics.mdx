@@ -1,0 +1,157 @@
+---
+title: "Keys, requests and retries"
+description: "The rules every Storefront call shares: keys, answers, money, dates, paging, idempotency and limits"
+---
+
+## Keys
+
+A key you create in the dashboard is a pair.
+
+| Key | Looks like | Use it for |
+| --- | --- | --- |
+| Secret key | `wsp_live_…`, `wsp_staging_…` | Every Storefront call, from your server, in the `api-key` header |
+| Public key | `wsp_pub_live_…`, `wsp_pub_staging_…` | Never for these routes (`403`). But its **allowed origins** decide which addresses a shopper can be sent back to after paying |
+
+- **Keep the secret key on your server.** Anyone who has it can read your store and place orders. If it leaks, rotate it in the dashboard.
+- **A web page cannot use it.** A request that looks like a browser is refused with `403`, whatever the key's settings. See [Secret key refused as a browser](/storefront/errors#secret-key-refused-as-a-browser).
+- **A key reaches only its own account's stores.** Another account's store, branch, product or order is a `404`, the same as one that does not exist.
+- **Staging and live are separate.** Each has its own keys, stores, products and ids. A staging key does not work on live.
+
+| | Staging (testing) | Live |
+| --- | --- | --- |
+| API | `https://staging-api.waysdrop.com` | `https://api.waysdrop.com` |
+| Dashboard | `https://staging-api-dashboard.waysdrop.com` | `https://api-dashboard.waysdrop.com` |
+| Sign-in code | Always `000000` | Sent by text message or email |
+
+## Answers
+
+Every success has the same outer shape, and what you asked for is in `data`:
+
+```json
+{ "success": true, "message": "Order placed", "data": {} }
+```
+
+`message` is for people. Never build logic on it. New fields can appear in any answer, and new values can appear in fields such as `status`. Ignore fields you do not know, and give unknown values a safe default.
+
+Every error looks like this:
+
+{/* contract: ApiErrorResponse */}
+```json
+{
+    "statusCode": 409,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
+    "method": "POST",
+    "timestamp": "2026-12-10T10:00:00.000Z",
+    "path": "/api/stores/0193b2f4-0000-7000-8000-00000000b001/orders",
+    "message": "The total changed. Get a new quote and show it to the shopper.",
+    "details": { "code": "TOTAL_CHANGED", "total": { "amountMinor": "1600000", "currency": "NGN" } }
+}
+```
+
+- **`details.code`** is the stable name of the problem. Switch on it, never on `message`.
+- **`details` can hold more**, such as the new `total` here, `item` (which item, counted from 0) or `field`.
+- **`correlationId`** names this one request. It is also in the `X-Correlation-Id` header of every answer. Log it, and send it to support when you ask for help.
+- **A wrong field** is `400 VALIDATION_FAILED`, and `details.errors` lists each problem as `{ field, message }`.
+- **A refused key or limit** also carries `details.nextStep`: what to do, in plain words.
+- **Only an unexpected failure (`500`, `502`, `504`) has no code.** [Use the status for those](/storefront/errors#errors-without-a-code).
+
+[Every error, with its cause and fix](/storefront/errors).
+
+## Requests
+
+- Send JSON with `Content-Type: application/json`.
+- **Unknown fields are refused** with `400`, in the body and in the query. A typing mistake such as `quantitty` fails at once instead of being ignored. (Other Waysdrop routes drop unknown fields; these do not.)
+- Ids are UUIDs. A `400` "Validation failed (uuid is expected)" means one of the ids in the URL is not a UUID, often an empty variable. `details.errors[].field` names which.
+- A JSON body can be up to 5 MB.
+
+## Money
+
+An amount is always two fields:
+
+```json
+{ "amountMinor": "1250000", "currency": "NGN" }
+```
+
+`amountMinor` is a whole number of the currency's **smallest unit**, as text. For naira that is kobo, so `"1250000"` is NGN 12,500.00.
+
+- **Text, not a number**, because large amounts do not fit safely in every language's number type. Read it into a big integer or a decimal, never a floating-point number.
+- **To show it, divide by the currency's own unit.** That is 100 for NGN, GHS, USD and GBP, but 1 for currencies without small units. Ask your language's currency library instead of assuming 100.
+- **Do not work out totals yourself.** Offers, fees and rounding are Waysdrop's. Show the figures from the quote.
+- **Prices are in the store's own currency** unless you ask for another. Bags are priced in the currency of the quote: always send back the quote's `currency`.
+- **In `order.*` and `payment.*` events, the plain amounts such as `total` are in US dollars.** `charge` beside them is in the shopper's currency. See [Money in events](/storefront/events#money-in-events).
+
+## Dates and times
+
+Every time is UTC in ISO 8601, such as `2026-12-10T10:00:00.000Z`. The exceptions are opening hours and delivery slots: they are local to the store, whose `timezone` is on the store and on each branch.
+
+## Lists
+
+A list answers with `items` and `page`:
+
+```json
+{ "items": [], "page": { "limit": 20, "nextCursor": "eyJ2IjoxfQ" } }
+```
+
+- `limit` is 1 to 50 (default 20).
+- For the next page, send `cursor=<nextCursor>` with the same filters. `nextCursor: null` means that was the last page.
+- A page can hold fewer items than `limit` and still not be the last one. Only `nextCursor` tells you.
+- Do not build or store cursors for later. `400 INVALID_CURSOR` means start again without one.
+
+## Safe retries
+
+Networks fail. If you send "place this order" and the connection drops, you cannot know whether the order was placed. An **idempotency key** solves this: it is a name you give to one action, so that sending it again never does it twice.
+
+These calls require one, in the `Idempotency-Key` header: placing an order, booking a return, setting stock, sending products, and making or answering a price offer.
+
+**How to use it for an order:**
+
+1. When the shopper presses **Pay**, make a key (a UUID is fine) and **save it with the checkout, before you call Waysdrop**.
+2. Send the order with that key.
+3. No answer, or a `5xx`? Send **the same request with the same key**. Do this as often as you need.
+4. The shopper changed the bag, or accepted a new total? That is a new action: make a new key.
+
+What you get back:
+
+| Situation | Answer |
+| --- | --- |
+| First time | It runs |
+| Same key, same request, already done | The first answer again, with the header `Idempotent-Replayed: true`. Kept for 24 hours |
+| Same key, the first request failed | It runs again. Nothing was kept |
+| Same key, first request still running | `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After`. Wait that many seconds, then send it again |
+| Same key, a different request, already done | `409 IDEMPOTENCY_KEY_REUSED` |
+
+A key is 1 to 255 letters, digits, `_`, `.`, `:` or `-`. It belongs to your API key and, on calls with a shopper token, to that shopper.
+
+<Warning>
+Do not make a new key inside your retry loop. A new key is a new order. Make the key once, outside the loop, and save it.
+</Warning>
+
+Reads and quotes change nothing, so repeat them freely.
+
+## Limits
+
+| Routes | Limit |
+| --- | --- |
+| Stores, branches, products, offers, stock reads, reading an order | 240 a minute |
+| Quote | 120 a minute |
+| Signed-in shopper, return status, reading price offers | 120 a minute |
+| Placing an order, listing your orders, signing a shopper out, making or answering a price offer | 60 a minute |
+| Setting stock, sending products, sending and checking codes, quoting and booking a return | 30 a minute |
+
+These count requests **from one IP address**, for each route. They are shown in the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers.
+
+Three more limits count **across all your servers** and have their own codes:
+
+| Code | Limit |
+| --- | --- |
+| `QUOTE_RATE_LIMITED` | 120 quotes a minute for one API key |
+| `PROMO_RATE_LIMITED` | 60 different discount codes in 10 minutes for one API key |
+| `LOGIN_RATE_LIMITED` | [Sign-in codes](/storefront/sign-in#limits-on-codes) |
+
+**When you get a `429`:** wait the number of seconds in `Retry-After` (also `details.retryAfterSeconds`), then try again. The only one without a wait is `PRICE_OFFER_LIMIT` with `limit: "TOO_MANY_LIVE"`, which an offer ending clears. [Each limit](/storefront/errors#limits-and-quota).
+
+Your plan also has a quota for a longer period. Past it, you get `429 QUOTA_EXCEEDED` with `details.quota` (`limit`, `remaining`, `resetAt`).
+
+**Billing.** Placing an order and booking a return are metered as API usage, once for each success. Other Storefront calls are not billed, but they count toward the quota. `402 API_BILLING_UNPAID` means your wallet cannot pay for API usage: top it up in the dashboard.
+
+**Sizes:** 500 rows for each stock push, 100 products for each sync, 20 items and 5 codes for each bag, 50 `ids` in a product filter.
