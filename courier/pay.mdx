@@ -16,6 +16,8 @@ That is NGN 1,500.00 ([money](/courier/basics#money)). The currency is the job's
 
 `pay` can change while a job runs, for example when a customer [moves an address](/courier/problems#the-address-changes) or a drop-off fails and a return is added. You get `job.changed` with `PAY`; read the job for the new figure.
 
+On a `CANCELLED` job, `pay` is what was agreed, not money you got. **Leave cancelled jobs out when you add up pay.** A trip to a failed stop can still have earned something: that is the stop's `tripPay`.
+
 ## When you are paid
 
 Finishing a job pays the company the same way it does in the Waysdrop app. **No call of this API can withdraw, send or spend money, or show a balance or bank details.** The owner handles money in the app.

@@ -159,7 +159,7 @@ A job of your company. The same shape in the list and in `getJob`; only `getJob`
 | `nextStopId` | string (uuid) or null | Yes | The stop to work on now. Null when the job is over. |
 | `appOnly` | `SORTING_ROUTE`, `null` or null | Yes | Null: run it here or in the app. `SORTING_ROUTE`: it goes through a sorting centre, so run it in the app; stop calls answer 409 `ON_SORTING_ROUTE`. |
 | `customerDetails` | `VISIBLE`, `NOT_INCLUDED`, `HIDDEN` | Yes | `VISIBLE`: `customer` and package names are filled in. `NOT_INCLUDED`: this is a list; call `getJob` for them. `HIDDEN`: the job is over, so nobody gets them any more. |
-| `pay` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What your company gets, after Waysdrop's commission. It can change when stops change. |
+| `pay` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What your company gets, after Waysdrop's commission. It can change when stops change. On a `CANCELLED` job it is the pay that was agreed, not money you got: the stop's `tripPay` says what a trip to a failed stop earned. |
 | `isReturn` | boolean | Yes | True: a buyer sends an order back to a store. |
 | `timing` | [PickupTiming](/api-reference/courier/objects#pickuptiming) | Yes | When to collect. |
 | `goods` | [Goods](/api-reference/courier/objects#goods) or null | Yes | What is carried. Null when the job is over. |

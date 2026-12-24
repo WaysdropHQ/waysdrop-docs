@@ -12,7 +12,7 @@ curl "https://api.waysdrop.com/api/courier/riders?status=ACTIVE" \
   -H "api-key: $WAYSDROP_COURIER_KEY"
 ```
 
-`status` is `ACTIVE` (default), `PENDING`, `DECLINED` or `EXPIRED`. The owner is on the list too, with `role: OWNER`. One rider or invitation: `GET /api/courier/riders/{riderId}`, with a rider `id` or an `invitationId`. Permission: `riders:manage`.
+`status` is `ACTIVE` (default), `PENDING`, `DECLINED` or `EXPIRED`. The owner is on the list too, with `role: OWNER`. One rider or invitation: `GET /api/courier/riders/{riderId}`, with a rider `id` or an `invitationId` (before they accept, and after). Permission: `riders:manage`.
 
 {/* contract: listRiders */}
 ```json

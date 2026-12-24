@@ -77,7 +77,7 @@ An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`
 
 You start with two invented riders, who have vehicles and always have a position.
 
-A rider you [invite](/courier/riders-and-vehicles#invite-a-rider) is `PENDING` with `id` `null`. Read or withdraw the invitation by its `invitationId`. About 5 seconds later they accept by themselves: you get `rider.updated`, and they have an `id`. Inviting the same person again replaces the first invitation.
+A rider you [invite](/courier/riders-and-vehicles#invite-a-rider) is `PENDING` with `id` `null`. Read or withdraw the invitation by its `invitationId`. About 5 seconds later they accept by themselves: you get `rider.updated`, and they have an `id`. Reading the `invitationId` then answers the rider. Inviting the same person again replaces the first invitation.
 
 An invited rider is asked for the jobs you make after you give them a **motorcycle** (every practice job asks for one) and [send a position](/courier/positions). At most five riders are asked for a job. Assigning them a job needs a position too.
 
