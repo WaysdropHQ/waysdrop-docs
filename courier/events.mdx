@@ -1,0 +1,433 @@
+---
+title: "Events"
+description: "Every event Waysdrop sends a courier company, when it comes, what to do, and a full example"
+---
+
+[Set up webhooks](/courier/webhooks) first. In a test address you get practice events (`livemode: false`); `GET /api/courier/practice/events` lists the last 100 too.
+
+## The envelope
+
+Every event has the same shape:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `evt_` and a UUID. The same on every retry: your key for ignoring repeats |
+| `type` | The event's name, below |
+| `apiVersion` | The shape of the body: `2026-11-25` |
+| `createdAt` | When it happened |
+| `livemode` | `true` for real jobs, `false` for practice. On [`ping`](#ping) it follows the address |
+| `account.id` | The account the address belongs to |
+| `sequence` | Goes up for one job, rider or vehicle |
+| `data.object` | What changed, as it is after the change |
+
+In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, states and times, never customer details or prices: read the job for those.
+
+| Event | When | What to do |
+| --- | --- | --- |
+| [`job.requested`](#job-requested) | Your riders can take a job | Choose a rider and accept, or decline |
+| [`job.request_closed`](#job-request-closed) | None of your riders can take it any more | Remove it from your screen |
+| [`job.assigned`](#job-assigned) | A rider of yours has the job | Send the rider |
+| [`job.unassigned`](#job-unassigned) | The job left your company | Tell the rider to stop |
+| [`job.changed`](#job-changed) | Its state, stops or pay changed, or a request got more time or opened again | Read the job |
+| [`job.cancelled`](#job-cancelled) | It was cancelled | Tell the rider to stop |
+| [`job.completed`](#job-completed) | It is over | Close it in your system |
+| [`rider.updated`](#rider-updated) | A rider or invitation changed | Read the rider |
+| [`vehicle.updated`](#vehicle-updated) | A vehicle changed | Read the vehicle |
+| [`ping`](#ping) | A test the owner sent | Answer 2xx |
+
+## Job requested
+
+**`job.requested`**. One per job, not one per rider. It comes again if the request closed and Waysdrop asks your riders again: **the newest one counts**.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `status` | Always `ASSIGNING` |
+| `offers` | Your riders who can take it now: `riderId` and `expiresAt` |
+| `expiresAt` | The last of those deadlines |
+
+{/* contract: webhook job.requested */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d01",
+    "type": "job.requested",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:00:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 1,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "ASSIGNING",
+            "offers": [
+                {
+                    "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                    "expiresAt": "2026-12-24T09:05:00.000Z"
+                }
+            ],
+            "expiresAt": "2026-12-24T09:05:00.000Z",
+            "updatedAt": "2026-12-24T09:00:00.000Z"
+        }
+    }
+}
+```
+
+## Job request closed
+
+**`job.request_closed`**. None of your riders can take it any more. If the time simply ran out, this comes when Waysdrop next looks for couriers, not at that exact minute: **go by `expiresAt`**.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `closeReason` | `TAKEN` (another company or rider has it), `EXPIRED` (nobody answered in time), `DECLINED` (your riders declined), `CLOSED` (cancelled, or changed so your riders cannot take it) |
+
+{/* contract: webhook job.request_closed */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d02",
+    "type": "job.request_closed",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:05:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 2,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "closeReason": "EXPIRED",
+            "updatedAt": "2026-12-24T09:05:00.000Z"
+        }
+    }
+}
+```
+
+## Job assigned
+
+**`job.assigned`**. A rider of yours accepted (here or in the app), or the job moved to another rider of yours.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `status` | `PACKAGE_ASSIGNED`, `PACKAGE_COLLECTED` or `IN_TRANSIT` |
+| `riderId` | The rider who has it |
+| `previousRiderId` | Your rider who had it before. `null`: it is new to your company |
+
+{/* contract: webhook job.assigned */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d03",
+    "type": "job.assigned",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:02:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 3,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "PACKAGE_ASSIGNED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "previousRiderId": null,
+            "updatedAt": "2026-12-24T09:02:00.000Z"
+        }
+    }
+}
+```
+
+## Job unassigned
+
+**`job.unassigned`**. A handover in the app gave the job to someone outside your company. **Treat every `reason` the same: tell the rider to stop.**
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `previousRiderId` | Your rider who had it |
+| `reason` | `HANDED_OVER`, or `OTHER` (reserved). Handle one you do not know the same way |
+
+{/* contract: webhook job.unassigned */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d04",
+    "type": "job.unassigned",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:30:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 4,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "previousRiderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "reason": "HANDED_OVER",
+            "updatedAt": "2026-12-24T09:30:00.000Z"
+        }
+    }
+}
+```
+
+## Job changed
+
+**`job.changed`**. Also when a package is collected, when a failed stop ends the wait, and when staff decide about the pay of a failed pickup. Read the job after each.
+
+**A collection sends several.** After the sender confirms, you get, in this order:
+
+1. `changes` `STOPS`, `status` `PACKAGE_ASSIGNED`
+2. `changes` `STOPS`, `status` `PACKAGE_ASSIGNED`
+3. `changes` `STATUS`, `status` `PACKAGE_COLLECTED`
+4. `changes` `STATUS`, `status` `IN_TRANSIT`
+
+Use `sequence` to put them in order if they arrive mixed up.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `status` | Where the job is now. `ASSIGNING`: still a request. A final state comes here only with `TRIP_PAY_REVIEW` |
+| `riderId` | The rider with the job. `null` for a request, or while it rests at a sorting centre |
+| `changes` | `STATUS`, `STOPS`, `PAY`, `EXPIRES_AT`, `PAYMENT_MISSED` (the customer did not pay, so the request is open again; if `expiresAt` is `null`, none of your riders can take it now, and [`job.request_closed`](#job-request-closed) follows when the request ends), `TRIP_PAY_REVIEW` |
+| `expiresAt` | For a request: answer before this. `null` for a job |
+| `stops` | Each stop: `id`, `kind`, `position` (`null` when skipped or cancelled), `status` |
+
+{/* contract: webhook job.changed */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d05",
+    "type": "job.changed",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:22:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 7,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "IN_TRANSIT",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "changes": [
+                "STATUS"
+            ],
+            "expiresAt": null,
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "position": 1,
+                    "status": "COMPLETED"
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "position": 2,
+                    "status": "EN_ROUTE"
+                }
+            ],
+            "updatedAt": "2026-12-24T09:22:00.000Z"
+        }
+    }
+}
+```
+
+## Job cancelled
+
+**`job.cancelled`**. A job of yours was cancelled by the customer or Waysdrop, or a failed pickup left nothing to deliver. A request that is cancelled sends `job.request_closed`.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `status` | Always `CANCELLED` |
+| `riderId` | The rider who had it: tell them to stop. `null` while it rested at a sorting centre |
+
+{/* contract: webhook job.cancelled */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d06",
+    "type": "job.cancelled",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:10:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 6,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "CANCELLED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "updatedAt": "2026-12-24T09:10:00.000Z"
+        }
+    }
+}
+```
+
+## Job completed
+
+**`job.completed`**. The last stop ended.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `status` | `DELIVERED` (everything), `PARTIALLY_DELIVERED` (some of it), `RETURNED` (all went back) |
+| `riderId` | The rider who did it |
+| `stops` | Every stop with its final `status` |
+
+{/* contract: webhook job.completed */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d07",
+    "type": "job.completed",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T10:20:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 7,
+    "data": {
+        "object": {
+            "object": "job",
+            "id": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "DELIVERED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "position": 1,
+                    "status": "COMPLETED"
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "position": 2,
+                    "status": "COMPLETED"
+                }
+            ],
+            "updatedAt": "2026-12-24T10:20:00.000Z"
+        }
+    }
+}
+```
+
+## Rider updated
+
+**`rider.updated`**. An invitation was made, answered, withdrawn or ran out, a rider left or was removed, or their vehicle changed.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `id` | The rider's id, or the invitation's while nobody accepted it |
+| `riderId` | The rider, for every other call. `null` until they accept |
+| `invitationId` | Match your invitation by this. `null` for the owner |
+| `status` | `PENDING`, `ACTIVE`, `DECLINED`, `EXPIRED` or `DETACHED` |
+| `vehicleId` | The vehicle they ride, or `null` |
+
+{/* contract: webhook rider.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d08",
+    "type": "rider.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:00:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 8,
+    "data": {
+        "object": {
+            "object": "rider",
+            "id": "0193b2f4-0000-7000-8000-00000000a101",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+            "status": "ACTIVE",
+            "vehicleId": null,
+            "updatedAt": "2026-12-24T09:00:00.000Z"
+        }
+    }
+}
+```
+
+## Vehicle updated
+
+**`vehicle.updated`**. A vehicle was added, changed, given to a rider, taken back or removed, or Waysdrop staff blocked it or allowed it again.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `typeId` | The kind of vehicle |
+| `status` | `AVAILABLE`, `UNAVAILABLE`, `IN_REPAIR` or `FAULTY` |
+| `approval` | `VERIFIED`, or `UNVERIFIED` when staff blocked it |
+| `riderId` | Who rides it, or `null` |
+| `removed` | `true`: you removed it |
+
+{/* contract: webhook vehicle.updated */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d09",
+    "type": "vehicle.updated",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:00:00.000Z",
+    "livemode": true,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 9,
+    "data": {
+        "object": {
+            "object": "vehicle",
+            "id": "0193b2f4-0000-7000-8000-00000000b201",
+            "typeId": "0193b2f4-0000-7000-8000-00000000b001",
+            "status": "AVAILABLE",
+            "approval": "VERIFIED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "removed": false,
+            "updatedAt": "2026-12-24T09:00:00.000Z"
+        }
+    }
+}
+```
+
+## Ping
+
+**`ping`**. A test. The company's owner sends it from the courier website, to check that your address works. Nothing happened to any job. Check the signature as for any event, and answer with any 2xx.
+
+`livemode` follows the address: `true` for a live address, `false` for a test one.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `id` | The id of your webhook address |
+| `message` | A sentence to show a person |
+
+{/* contract: webhook ping */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d10",
+    "type": "ping",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:00:00.000Z",
+    "livemode": false,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 10,
+    "data": {
+        "object": {
+            "object": "ping",
+            "id": "0193b2f4-0000-7000-8000-00000000e001",
+            "message": "Test event from Waysdrop. Your endpoint is set up correctly."
+        }
+    }
+}
+```
+
+## In practice mode
+
+Practice events have the same fields and come in the same order, with `livemode: false`. To make them come, [play the other side](/courier/practice#events). Practice never sends `job.unassigned`. Events are kept for 7 days.

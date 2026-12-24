@@ -1,0 +1,104 @@
+---
+title: "How it works"
+description: "Who is who, the words these pages use, and every state a job and a stop can be in"
+---
+
+## Who is who
+
+| Who | What they do | What your API sees |
+| --- | --- | --- |
+| **Company** | Your courier company. The key belongs to it | `company` in `GET /api/courier/me` |
+| **Owner** | The person who owns the company. Makes keys and webhook addresses, on the courier website | A rider with `role: OWNER` |
+| **Rider** | A person who delivers for you | A `riderId`, in every job action |
+| **Sender** | Hands the packages over at a pickup | A contact at the pickup stop |
+| **Receiver** | Gets the packages at a drop-off | A contact at the drop-off stop |
+| **Customer** | Books and pays for the delivery. Can be the sender or the receiver | Never named; their contacts are on the stops |
+
+## Words used in these pages
+
+| Word | Meaning |
+| --- | --- |
+| **Request** | A job your riders may take. It is `object: job_request` |
+| **Job** | A request you accepted. It is `object: job`, and it keeps the same `id` |
+| **Offer** | One rider of yours who can take a request, with a deadline. A request has one or more |
+| **Stop** | One place on the job. A job has at least one `PICKUP` and one `DROPOFF` |
+| **Proof** | A photo or signature you upload for a stop |
+| **Scope** | One permission of a key, such as `jobs:read` |
+| **Idempotency-Key** | A header that makes a retry safe: the same value never does a thing twice |
+| **Webhook** | A message Waysdrop sends to your server when something happens |
+
+## The main flow
+
+| Step | Call | What you do |
+| --- | --- | --- |
+| 1 | `GET /api/courier/jobs/requests`, or wait for `job.requested` | See the area, the pay and the riders who can take it |
+| 2 | `POST /api/courier/jobs/{jobId}/accept` | Send the `riderId` of one of them |
+| 3 | `GET /api/courier/jobs/{jobId}` | Show the address and contact to the rider |
+| 4 | `POST /api/courier/riders/locations` | All the time, for every rider |
+| 5 | `POST /api/courier/jobs/{jobId}/assign` | Only if you want another rider, before collection |
+| 6 | `POST /api/courier/stops/{stopId}/arrive` | At the pickup. It is already `EN_ROUTE` |
+| 7 | `GET /api/courier/stops/{stopId}/pickup-code` | The rider shows it, the sender confirms. `job.changed` tells you it is collected |
+| 8 | `POST /api/courier/stops/{stopId}/arrive` | At the drop-off, the new `nextStopId` |
+| 9 | `POST /api/courier/proofs` | Only if you want a photo or signature |
+| 10 | `POST /api/courier/stops/{stopId}/complete` | With the receiver's code |
+| 11 | | `job.completed` arrives |
+
+With more stops, repeat steps 6 to 10 with `nextStopId` until it is `null`.
+
+<Note>
+**Follow `actions`.** Every job and stop lists what you can call right now. If your code does only what `actions` allows, you never get "wrong state" errors. An empty list means there is nothing to do.
+</Note>
+
+## The life of a job
+
+A job moves through these states. `status` is on every request, job and write answer.
+
+| `status` | What it means | What can follow | What to do |
+| --- | --- | --- | --- |
+| `ASSIGNING` | Looking for a courier. Only on a request | `PACKAGE_ASSIGNED`, or it goes away | [Accept or decline](/courier/requests) before the offer's `expiresAt` |
+| `PACKAGE_ASSIGNED` | Your rider has it. Nothing collected yet | `PACKAGE_COLLECTED`, `CANCELLED` | Go to the pickup. The only state in which you can change the rider |
+| `PACKAGE_COLLECTED` | Your rider has the goods. It moves to `IN_TRANSIT` at once when a drop-off is next | `IN_TRANSIT`, or a final state | Go to the next stop |
+| `IN_TRANSIT` | On the way to, at, or between drop-offs | A final state | Run the stop in `nextStopId` |
+| `DELIVERED` | Everything was delivered | Final | Nothing |
+| `PARTIALLY_DELIVERED` | Some drop-offs were delivered, others were not | Final | Nothing |
+| `RETURNED` | Nothing was delivered and everything went back to the sender | Final | Nothing |
+| `CANCELLED` | The job was cancelled | Final | Tell the rider to stop |
+
+New states can appear later. Treat one you do not know as running, and read the job again after a while.
+
+## The life of a stop
+
+| `status` | What it means | What to do |
+| --- | --- | --- |
+| `PENDING` | An earlier stop comes first | Wait |
+| `EN_ROUTE` | The rider is on the way. Waysdrop sets this for you when the job is accepted or the stop before it ends | [Arrive](/courier/running-a-job#arrive) when there |
+| `ARRIVED` | The rider is there | Finish it, or [report that you cannot](/courier/problems) |
+| `COMPLETED` | Done | Go to `nextStopId` |
+| `FAILED` | It could not be done. `failedReason` says why | See [when something goes wrong](/courier/problems) |
+| `SKIPPED` | Not visited, because its packages were never collected | Nothing |
+| `CANCELLED` | Removed with the job, or by the sender | Do not visit it |
+
+The kinds of stop (`kind`):
+
+- `PICKUP`: the rider collects packages.
+- `DROPOFF`: the rider delivers packages.
+- `RETURN`: packages go back to the sender. It is added when a drop-off fails.
+- `HANDOVER`: packages change rider at a sorting centre. Only in the app.
+
+## What you see about the customer
+
+| When | What you see |
+| --- | --- |
+| A request | Area only: city, state, country, and rounded distances |
+| Your job, while it runs | Address and contact, in `GET /api/courier/jobs/{jobId}` only |
+| The job is over | Area only again |
+
+**Delete your own copy of a customer's details when the job is over.** `customerDetails` tells you which you have: `VISIBLE`, `NOT_INCLUDED` (a list) or `HIDDEN` (over).
+
+## The app and your system together
+
+A rider can act in the app while your system acts here. The first one counts. The other gets a `404` or `409`, never a second effect. After a `409`, read the job again.
+
+## Jobs you cannot run here
+
+A job with `appOnly: SORTING_ROUTE` goes through a sorting centre. You see it, but stop calls answer `ON_SORTING_ROUTE`. The rider runs it in the Waysdrop app.

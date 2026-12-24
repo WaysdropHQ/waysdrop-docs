@@ -1,0 +1,727 @@
+---
+title: "Courier API: objects"
+description: "Every object and list of values in Courier API answers"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Fields marked **Yes** under "Always there" are in every answer, even when their value is `null`. New fields and values can appear: ignore what you do not know.
+
+## AcceptJobResult
+
+What accepting did.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `status` | `ASSIGNED`, `PENDING_PAYMENT` | Yes | `ASSIGNED`: the job is yours. `PENDING_PAYMENT`: the price is agreed and the customer pays now. Wait for `job.assigned` (paid, it is yours). If they miss `payBy`, you get `job.changed` with `PAYMENT_MISSED` and the request opens again. The rider who accepted can't accept this job again, not even at a higher price. Another rider of yours can, while `getJob` lists them in `offers`. If it answers `JOB_NOT_FOUND`, none of your riders can. `job.request_closed` means it is gone. |
+| `payBy` | string (date-time) or null | Yes | With `PENDING_PAYMENT`: the customer has until then. Else null. |
+| `job` | [JobProgress](/api-reference/courier/objects#jobprogress) or null | Yes | The job. Null with `PENDING_PAYMENT`. Call `getJob` for the address and contacts. |
+
+## Area
+
+Roughly where a stop is.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `city` | string or null | Yes | City or local area. Null when unknown. |
+| `state` | string or null | Yes | State or region. Null when unknown. |
+| `countryCode` | string | Yes | ISO 3166 two letters. Pattern `^[A-Z]{2}$`. |
+
+## Collect
+
+Pay on delivery at this drop-off. The receiver pays Waysdrop on their own phone. The rider never takes money.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `amount` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What the receiver pays. |
+| `status` | [CollectStatus](/api-reference/courier/objects#collectstatus) | Yes | Complete the stop only when `PAID`. |
+
+## CollectStatus
+
+Where the payment of a pay-on-delivery drop-off is.
+
+- `NOT_OPEN`: the goods are not collected yet
+- `AWAITING_PAYMENT`: the receiver can pay now
+- `PAID`: paid. The stop can be completed
+- `LOCKED`: Waysdrop support is looking at it
+- `CLOSED`: ended unpaid
+- `REFUNDED`: paid back
+
+## CourierAccount
+
+The company, this key and the limits.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `company` | object | Yes | Your company. |
+| `company.id` | string (uuid) | Yes | The company. |
+| `company.name` | string | Yes | Its name on Waysdrop. |
+| `key` | object | Yes | The key you called with. Never the secret itself. |
+| `key.name` | string | Yes | The name the owner gave it. |
+| `key.hint` | string | Yes | Its start and end, to tell keys apart. |
+| `key.mode` | `test`, `live` | Yes | `test`: practice jobs only. `live`: real jobs. |
+| `key.scopes` | array of [CourierScope](/api-reference/courier/objects#courierscope) | Yes | What it may do. |
+| `key.expiresAt` | string (date-time) or null | Yes | When it stops working. Null: never. |
+| `livemode` | boolean | Yes | False with a test key, true with a live one. |
+| `liveAccess` | `NOT_REQUESTED`, `REQUESTED`, `APPROVED` | Yes | `NOT_REQUESTED`: the owner has not asked for live access, or Waysdrop said no (the courier website shows why, and the owner can ask again). `REQUESTED`: Waysdrop is checking the company. `APPROVED`: the owner can make live keys. There are no other values. A company that is paused, suspended, switched off or closed gets 403 `COMPANY_NOT_ACTIVE` on every call, this one included, with test and live keys. An approved company that is no longer verified gets the same 403 with a live key, while a test key still answers `APPROVED`. |
+| `limits` | object | Yes | The limits in force now. See "Limits" at the top. |
+| `limits.requestsPerMinute` | integer | Yes | Calls with this key. |
+| `limits.companyRequestsPerMinute` | integer | Yes | Calls with all keys of the company in this mode. |
+| `limits.positionsPerMinute` | integer | Yes | Riders' positions, all keys together. |
+| `limits.locationsPerCall` | integer | Yes | Riders in one `sendRiderLocations` call. |
+| `limits.riderInvitesPerDay` | integer | Yes | Invitations. |
+| `limits.newVehiclesPerDay` | integer | Yes | Vehicles added. |
+| `limits.jobDetailReadsPerDay` | integer | Yes | `getJob` answers with customer details. |
+| `limits.practiceJobsPerDay` | integer | Yes | Practice jobs. Test keys only. |
+
+## CourierScope
+
+What a courier key may do. The owner ticks these when making the key.
+
+- `jobs:read`: read requests and jobs
+- `jobs:respond`: accept, decline and choose the rider
+- `jobs:run`: run stops, pickup codes and proofs
+- `riders:manage`: read, invite, change and remove riders
+- `vehicles:manage`: read, add, change and remove vehicles
+- `location:write`: send riders' positions
+
+## DeclineJobResult
+
+What declining did.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `declinedRiderIds` | array of string (uuid) | Yes | Riders whose offer has ended. |
+| `remainingRiderIds` | array of string (uuid) | Yes | Your riders who can still take it. Empty: the request is closed for you. |
+
+## DeclineReason
+
+Why your riders decline.
+
+- `PRICE_TOO_LOW`: the pay is too low
+- `TOO_FAR`: the pickup or route is too far
+- `NOT_AVAILABLE`: not free now
+- `CANT_CARRY`: the goods do not suit the vehicle
+- `OTHER`: something else; add a `note`
+
+## Goods
+
+What is carried, without anything the sender typed.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `totalWeight` | [TotalWeight](/api-reference/courier/objects#totalweight) or null | Yes | Null when unknown. |
+| `packageTypes` | array of string | Yes | Names of the package types. |
+| `handling` | array of `FRAGILE`, `KEEP_UPRIGHT`, `NO_STACKING`, `KEEP_DRY`, `KEEP_FLAT`, `PERISHABLE`, `TEMPERATURE_CONTROLLED`, `LIQUID` | Yes | How to handle them. Empty: nothing special. |
+| `deliverWithinMinutes` | integer or null | Yes | For goods that spoil: deliver within this time after pickup. Null: no limit. At least 1. |
+| `highValue` | boolean | Yes | Worth a lot. The value itself is never shown. |
+| `checkRecipientId` | boolean | Yes | The rider must check the receiver's ID. |
+
+## InvitationNotice
+
+Whether we tell a rider about your invitation. It never tells whether the phone or email has a Waysdrop account.
+
+- `EMAIL`: we are emailing them
+- `NO_EMAIL`: no email this time, for example when they had one today. Do: tell them yourself
+- `PHONE_ONLY`: we do not text phone numbers. Do: tell them yourself
+
+## InvitedRider
+
+The invitation you sent, and whether we tell them about it.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) or null | Yes | The rider. This is the `riderId` in every other call. Null until they accept the invitation. |
+| `invitationId` | string (uuid) or null | Yes | The invitation. It stays after they accept, so you can match the two. Null for the owner. |
+| `status` | [RiderStatus](/api-reference/courier/objects#riderstatus) | Yes | Where they are with your company. |
+| `role` | `OWNER`, `MEMBER` | Yes | `OWNER`: the company owner, who can ride too. `MEMBER`: everyone else. |
+| `name` | string or null | Yes | Their name on Waysdrop, or the one you invited. Null when you gave none. |
+| `title` | string or null | Yes | Job title in your company. Null for the owner. |
+| `vehicleId` | string (uuid) or null | Yes | The vehicle they ride. Null: none, so they get no jobs. |
+| `activeJobIds` | array of string (uuid) | Yes | Jobs they have now. |
+| `lastSeenAt` | string (date-time) or null | Yes | When we last got a position. Null: not in the last 24 hours, so they get no requests. |
+| `inviteExpiresAt` | string (date-time) or null | Yes | When the invitation ends. Null unless `PENDING`. |
+| `createdAt` | string (date-time) | Yes | When they were invited or joined. |
+| `notice` | [InvitationNotice](/api-reference/courier/objects#invitationnotice) | Yes | Whether we tell them. It never tells whether the phone or email has a Waysdrop account. |
+
+## Job
+
+A job of your company. The same shape in the list and in `getJob`; only `getJob` fills in the customer's details.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `object` | always `"job"` | Yes | Always `job`. |
+| `id` | string (uuid) | Yes | The job. |
+| `livemode` | boolean | Yes | True: a real job. False: a practice job. |
+| `status` | [JobStatus](/api-reference/courier/objects#jobstatus) | Yes | Where it is now. |
+| `riderId` | string (uuid) or null | Yes | The rider who has it. Send this id in every stop call. Null while the job rests at a sorting centre, between two riders. |
+| `actions` | array of [JobAction](/api-reference/courier/objects#jobaction) | Yes | What you can do with the job now. `ASSIGN` only before collection. |
+| `nextStopId` | string (uuid) or null | Yes | The stop to work on now. Null when the job is over. |
+| `appOnly` | `SORTING_ROUTE`, `null` or null | Yes | Null: run it here or in the app. `SORTING_ROUTE`: it goes through a sorting centre, so run it in the app; stop calls answer 409 `ON_SORTING_ROUTE`. |
+| `customerDetails` | `VISIBLE`, `NOT_INCLUDED`, `HIDDEN` | Yes | `VISIBLE`: `customer` and package names are filled in. `NOT_INCLUDED`: this is a list; call `getJob` for them. `HIDDEN`: the job is over, so nobody gets them any more. |
+| `pay` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What your company gets, after Waysdrop's commission. It can change when stops change. |
+| `isReturn` | boolean | Yes | True: a buyer sends an order back to a store. |
+| `timing` | [PickupTiming](/api-reference/courier/objects#pickuptiming) | Yes | When to collect. |
+| `goods` | [Goods](/api-reference/courier/objects#goods) or null | Yes | What is carried. Null when the job is over. |
+| `stops` | array of [JobStop](/api-reference/courier/objects#jobstop) | Yes | The route, in visiting order. Stops that are skipped or cancelled come last. |
+| `createdAt` | string (date-time) | Yes | When it was booked. |
+| `updatedAt` | string (date-time) | Yes | The last change to the job or a stop. |
+| `practice` | [PracticeHelp](/api-reference/courier/objects#practicehelp) | No | Only on practice jobs. Live jobs do not have this field. |
+
+## JobAction
+
+A call you can make now.
+
+- `ACCEPT`: `acceptJob`
+- `DECLINE`: `declineJob`
+- `ASSIGN`: `assignJob`
+
+## JobOffer
+
+One of your riders who can take this request.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | Send it to `acceptJob` or `declineJob`. |
+| `riderName` | string or null | Yes | Their name, so your dispatcher can choose. Null when unknown. |
+| `expiresAt` | string (date-time) | Yes | Answer before this. It can move later; the offer ends sooner only if the job is taken or cancelled. |
+| `distanceToPickupKm` | integer or null | Yes | About how far the rider is from the pickup, in a straight line, in whole kilometres. Null when unknown. At least 0. |
+| `nextJob` | boolean | Yes | True: they are on a job now, and this one would follow it. |
+
+## JobOrRequest
+
+Look at `object`: `job_request` or `job`.
+
+One of: [JobRequest](/api-reference/courier/objects#jobrequest) or [Job](/api-reference/courier/objects#job).
+
+## JobPage
+
+A page of jobs.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of [Job](/api-reference/courier/objects#job) | Yes | Newest first, without the customers' details. |
+| `page` | [PageInfo](/api-reference/courier/objects#pageinfo) | Yes | For the next page. |
+
+## JobProgress
+
+The answer of every write on a job: ids, states and what you can do next. Never customer details; call `getJob` for those.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The job. |
+| `status` | [JobStatus](/api-reference/courier/objects#jobstatus) | Yes | Where the job is now. |
+| `riderId` | string (uuid) or null | Yes | The rider who has it. Null while it is a request, or while the job rests at a sorting centre, between two riders. |
+| `actions` | array of [JobAction](/api-reference/courier/objects#jobaction) | Yes | What you can do with the job now. |
+| `nextStopId` | string (uuid) or null | Yes | The stop to work on now. Null when the job is over, or not yours yet. |
+| `stops` | array of [StopProgress](/api-reference/courier/objects#stopprogress) | Yes | The route, in visiting order. |
+
+## JobRequest
+
+A job your riders can take. Nothing about the customer is in it: accept first.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `object` | always `"job_request"` | Yes | Always `job_request`. |
+| `id` | string (uuid) | Yes | The job. It keeps this id after you accept. |
+| `livemode` | boolean | Yes | True: a real job. False: a practice job. |
+| `status` | [JobStatus](/api-reference/courier/objects#jobstatus) | Yes | Always `ASSIGNING`. |
+| `actions` | array of [JobAction](/api-reference/courier/objects#jobaction) | Yes | What you can do now. |
+| `offers` | array of [JobOffer](/api-reference/courier/objects#joboffer) | Yes | Your riders who can take it, first deadline first. At least one. |
+| `pay` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What your company gets, after Waysdrop's commission. |
+| `customerPaysAfterAccept` | boolean | Yes | True: accepting agrees the price, and the job is yours only once the customer has paid. |
+| `waitingForPayment` | [WaitingForPayment](/api-reference/courier/objects#waitingforpayment) or null | Yes | A rider of yours accepted and the customer has not paid yet. Null: nobody of yours is waiting. |
+| `payOnDelivery` | boolean | Yes | True: a receiver pays for the goods on their own phone before you hand them over. |
+| `isReturn` | boolean | Yes | True: a buyer sends an order back to a store. |
+| `timing` | [PickupTiming](/api-reference/courier/objects#pickuptiming) | Yes | When to collect. |
+| `vehicleType` | string or null | Yes | The vehicle the customer asked for. Null: any. |
+| `goods` | [Goods](/api-reference/courier/objects#goods) | Yes | What is carried. |
+| `stops` | array of [JobRequestStop](/api-reference/courier/objects#jobrequeststop) | Yes | The route, in visiting order. |
+| `distanceKm` | integer or null | Yes | Length of the whole route, in whole kilometres. Null when unknown. At least 0. |
+| `createdAt` | string (date-time) | Yes | When it was booked. |
+| `practice` | [PracticeHelp](/api-reference/courier/objects#practicehelp) | No | Only on practice jobs. Live jobs do not have this field. |
+
+## JobRequestPage
+
+A page of requests.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of [JobRequest](/api-reference/courier/objects#jobrequest) | Yes | Newest first. Empty: none now. |
+| `page` | [PageInfo](/api-reference/courier/objects#pageinfo) | Yes | For the next page. |
+
+## JobRequestStop
+
+One stop of a request. Area only.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The stop. It keeps this id after you accept. |
+| `kind` | [StopKind](/api-reference/courier/objects#stopkind) | Yes | What happens there. |
+| `position` | integer or null | Yes | Its place in the route, from 1. At least 1. |
+| `area` | [Area](/api-reference/courier/objects#area) | Yes | Roughly where. |
+| `windowStart` | string (date-time) or null | Yes | Do not come before this. Null: any time. |
+| `windowEnd` | string (date-time) or null | Yes | Do not come after this. Null: any time. |
+
+## JobStatus
+
+Where a job is. New values can appear: treat an unknown one as running and read the job again later.
+
+- `ASSIGNING`: looking for a courier. Only on a `job_request`. Next: `PACKAGE_ASSIGNED`. Do: accept or decline
+- `PACKAGE_ASSIGNED`: your rider has it, nothing collected yet. Next: `PACKAGE_COLLECTED` or `CANCELLED`. Do: go to the pickup. The only state in which `assignJob` works
+- `PACKAGE_COLLECTED`: the rider has the goods. Next: `IN_TRANSIT` or a final state. Do: go to the next stop
+- `IN_TRANSIT`: on the way to, at, or between drop-offs. Next: a final state. Do: run the stop in `nextStopId`
+- `DELIVERED`: final. Everything was delivered
+- `PARTIALLY_DELIVERED`: final. Some drop-offs were delivered, others were not
+- `RETURNED`: final. Nothing was delivered and everything went back to the sender
+- `CANCELLED`: final. The job was cancelled. Do: tell the rider to stop
+
+## JobStop
+
+One stop of a job.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The stop. Use it in the stop calls. |
+| `kind` | [StopKind](/api-reference/courier/objects#stopkind) | Yes | What happens there. |
+| `status` | [StopStatus](/api-reference/courier/objects#stopstatus) | Yes | Where it is now. |
+| `position` | integer or null | Yes | Its place in the route, from 1. Null when it is skipped or cancelled. At least 1. |
+| `actions` | array of [StopAction](/api-reference/courier/objects#stopaction) | Yes | What you can do now. Empty: nothing. |
+| `codeRequired` | boolean | Yes | True: a code finishes this stop. At a `PICKUP` the rider shows it (`getPickupCode`). At a `DROPOFF` or `RETURN` the receiver reads theirs out and you send it (`completeStop`). |
+| `area` | [Area](/api-reference/courier/objects#area) | Yes | Roughly where. |
+| `customer` | [StopCustomer](/api-reference/courier/objects#stopcustomer) or null | Yes | The exact place and contact. Null unless `customerDetails` is `VISIBLE`. |
+| `packages` | array of [StopPackage](/api-reference/courier/objects#stoppackage) | Yes | What to collect or hand over here. |
+| `collect` | [Collect](/api-reference/courier/objects#collect) or null | Yes | Pay on delivery here. Null: nothing to collect. |
+| `windowStart` | string (date-time) or null | Yes | Do not come before this. Null: any time. |
+| `windowEnd` | string (date-time) or null | Yes | Do not come after this. Null: any time. |
+| `arrivedAt` | string (date-time) or null | Yes | When the rider arrived. Null until then. |
+| `completedAt` | string (date-time) or null | Yes | When it was finished. Null until then. |
+| `failedReason` | [StopFailReason](/api-reference/courier/objects#stopfailreason) or null | Yes | Why it failed. Null unless it failed, or while `graceEndsAt` runs. |
+| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to this failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it. |
+| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check that pay first. It stays here after the job is over. Null: no check. |
+| `graceEndsAt` | string (date-time) or null | Yes | A failure was reported, and counts from this time. Until then the stop can still be completed. Null: none reported. |
+
+## MoneyWire
+
+An exact amount. Read it with a decimal or big-integer type, never a float. `150000` in NGN is 1,500.00 naira.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `amountMinor` | string | Yes | Whole minor units (kobo, cents), as a string. Pattern `^-?[0-9]{1,30}$`. |
+| `currency` | string | Yes | ISO 4217 code. It decides how many minor units make one: 100 for NGN and USD, 1 for JPY. Pattern `^[A-Z]{3}$`. |
+
+## PageInfo
+
+Where you are in a list.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `limit` | integer | Yes | The page size used. 1 to 50. |
+| `nextCursor` | string or null | Yes | Send it as `cursor` for the next page. Null on the last page. |
+
+## PhotoFallback
+
+Only for a pickup nobody can confirm.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `reason` | [PhotoFallbackReason](/api-reference/courier/objects#photofallbackreason) | Yes | Why. |
+| `note` | string | No | More about it. Required with `OTHER`. Up to 500 characters. |
+
+## PhotoFallbackReason
+
+Why nobody could confirm the rider's pickup code.
+
+- `NO_PHONE_OR_INTERNET`: the sender has no phone or internet
+- `LINK_NOT_RECEIVED`: their link did not arrive
+- `CODE_NOT_ACCEPTED`: the code was refused
+- `NOBODY_ABLE_TO_CONFIRM`: nobody there may confirm
+- `OTHER`: something else; `note` is then required
+
+## PickupCode
+
+What the rider shows at a pickup. Secret.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The pickup. |
+| `riderId` | string (uuid) | Yes | Only this rider may show it. |
+| `code` | string | Yes | 4 digits. Keep it as text. Pattern `^[0-9]{4}$`. |
+| `qrText` | string | Yes | Draw exactly this text as a QR code, unchanged: the same one the Waysdrop app shows. Works once. About 230 characters, so use the low error correction level (L), dark on a white background, and no logo. Up to 512 characters, pattern `^v1\.[A-Za-z0-9_-]{1,400}\.[A-Za-z0-9_-]{43}$`. |
+| `expiresAt` | string (date-time) | Yes | The QR stops working then, about 45 seconds after you asked. Ask again for a new one, about every 30 seconds while it is on screen. The digits stay the same. |
+| `confirmBy` | `STORE`, `SENDER`, `CONTACT` | Yes | Who confirms: the `STORE`, the `SENDER` in their app, or the `CONTACT` at the pickup, through a link we send them. |
+| `linkSent` | boolean | Yes | True: the contact has their link. |
+
+## PickupTiming
+
+When to collect.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `urgency` | `PRIORITY`, `STANDARD`, `SCHEDULED` | Yes | `PRIORITY`: as fast as possible. `STANDARD`: now. `SCHEDULED`: in the window below. |
+| `from` | string (date-time) or null | Yes | Start of the window. Null unless `SCHEDULED`. |
+| `to` | string (date-time) or null | Yes | End of the window. Null unless `SCHEDULED`. |
+| `timeZone` | string or null | Yes | Time zone of the pickup, for showing the window. Null unless `SCHEDULED`. |
+
+## PracticeEvent
+
+What the other side does.
+
+- `sender_confirms_pickup`: the sender confirms the rider's code, once the rider has arrived
+- `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected. No webhook: `collect.status` on the job turns `PAID`
+- `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours, unless that rider has another running job by now
+- `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`). When none of your other riders can take it, `job.request_closed` comes when the request ends: wait, or play `request_expires` or `another_courier_accepts`
+- `customer_changes_address`: a drop-off the rider has not arrived at yet moves, on a job you have
+- `customer_cancels`: the customer cancels. On a request you get `job.request_closed`; on your job `job.cancelled`, and only until the goods are collected
+- `another_courier_accepts`: someone else takes the request. Not while the customer is paying
+- `request_expires`: nobody answered in time. Not while the customer is paying
+
+## PracticeEventList
+
+What your webhook address would have got.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of event envelope ([Events](/courier/events)) | Yes | The last 100 practice events, newest first. No pages. |
+
+## PracticeHelp
+
+What a real person would know. Only on practice jobs.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `dropoffCode` | string | Yes | The receiver's code: send it to `completeStop`. |
+| `wrongCode` | string | Yes | Send this one to see `CODE_INVALID`, and five times to see `CODE_LOCKED`. |
+| `standHere` | object | Yes | Send this as `location` to be at the stop in `nextStopId`. |
+| `standHere.lat` | number | Yes | Latitude. |
+| `standHere.lon` | number | Yes | Longitude. |
+| `standTooFar` | object | Yes | Send this one to see `TOO_FAR_FROM_STOP`. |
+| `standTooFar.lat` | number | Yes | Latitude. |
+| `standTooFar.lon` | number | Yes | Longitude. |
+
+## PracticeScenario
+
+A kind of practice job.
+
+- `simple`: one pickup, one drop-off
+- `three_drops`: one pickup, three drop-offs
+- `pay_on_delivery`: the receiver pays before you hand over
+- `price_offer`: the customer pays only after you accept, so `acceptJob` answers `PENDING_PAYMENT`
+- `return`: nobody can take the drop-off. Arrive and call `failStop`, then take the goods back
+
+## Proof
+
+A stored image, not used yet.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | Send it in `proofIds`. |
+| `kind` | `PHOTO`, `SIGNATURE` | Yes | What it is. |
+| `stopId` | string (uuid) | Yes | The only stop it works for. |
+| `riderId` | string (uuid) | Yes | The only rider it works for. |
+| `expiresAt` | string (date-time) | Yes | It is deleted then if you have not used it. |
+
+## RemovedRider
+
+Done.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) or null | Yes | The rider. Null for a withdrawn invitation. |
+| `invitationId` | string (uuid) or null | Yes | The invitation, when there was one. |
+| `status` | [RiderStatus](/api-reference/courier/objects#riderstatus) | Yes | `DETACHED`, or `EXPIRED` for a withdrawn invitation. |
+
+## RemovedVehicle
+
+Done.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The vehicle. |
+| `removed` | always `true` | Yes | Always true. |
+
+## Rider
+
+A rider, or an invitation nobody accepted yet.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) or null | Yes | The rider. This is the `riderId` in every other call. Null until they accept the invitation. |
+| `invitationId` | string (uuid) or null | Yes | The invitation. It stays after they accept, so you can match the two. Null for the owner. |
+| `status` | [RiderStatus](/api-reference/courier/objects#riderstatus) | Yes | Where they are with your company. |
+| `role` | `OWNER`, `MEMBER` | Yes | `OWNER`: the company owner, who can ride too. `MEMBER`: everyone else. |
+| `name` | string or null | Yes | Their name on Waysdrop, or the one you invited. Null when you gave none. |
+| `title` | string or null | Yes | Job title in your company. Null for the owner. |
+| `vehicleId` | string (uuid) or null | Yes | The vehicle they ride. Null: none, so they get no jobs. |
+| `activeJobIds` | array of string (uuid) | Yes | Jobs they have now. |
+| `lastSeenAt` | string (date-time) or null | Yes | When we last got a position. Null: not in the last 24 hours, so they get no requests. |
+| `inviteExpiresAt` | string (date-time) or null | Yes | When the invitation ends. Null unless `PENDING`. |
+| `createdAt` | string (date-time) | Yes | When they were invited or joined. |
+
+## RiderLocation
+
+Where the rider is, as their phone measured it.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `lat` | number | Yes | Latitude. -90 to 90. |
+| `lon` | number | Yes | Longitude. -180 to 180. |
+| `accuracyM` | number | No | How exact it is, in metres, as the phone says. Left out: unknown, and no accuracy is counted in your favour. 0 to 100000. |
+| `capturedAt` | string (date-time) | No | When the phone measured it. At most 2 minutes ago in a stop call, 60 seconds in `sendRiderLocations`, and never in the future. Left out: now. |
+| `mocked` | boolean | No | True when the phone says the position is simulated. Always pass it on when you know it. Left out: false. |
+
+## RiderLocationEntry
+
+One rider.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+| `lat` | number | Yes | Latitude. -90 to 90. |
+| `lon` | number | Yes | Longitude. -180 to 180. |
+| `accuracyM` | number | No | How exact it is, in metres, as the phone says. Left out: unknown, and no accuracy is counted in your favour. 0 to 100000. |
+| `capturedAt` | string (date-time) | No | When the phone measured it. At most 2 minutes ago in a stop call, 60 seconds in `sendRiderLocations`, and never in the future. Left out: now. |
+| `mocked` | boolean | No | True when the phone says the position is simulated. Always pass it on when you know it. Left out: false. |
+
+## RiderLocationsResult
+
+One result per entry, in your order.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `results` | array of objects | Yes | The results. |
+| `results[].riderId` | string (uuid) | Yes | The rider. |
+| `results[].saved` | boolean | Yes | True: this is their position now. |
+| `results[].reason` | `RIDER_NOT_FOUND`, `TOO_SOON`, `TOO_OLD`, `PHONE_USED`, `NOT_USED`, `null` or null | Yes | Why it was not saved. `RIDER_NOT_FOUND`: not a rider of yours; stop sending it. `TOO_SOON`: less than half a second after the last one. `TOO_OLD`: `capturedAt` is over 60 seconds old or in the future; check your clock. `PHONE_USED`: the rider's own Waysdrop app sent one in the last 60 seconds, and that counts. `NOT_USED`: we could not trust it. After the last four, send the next one as usual. Null when saved. |
+
+## RiderPage
+
+A page of riders.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of [Rider](/api-reference/courier/objects#rider) | Yes | Newest first. |
+| `page` | [PageInfo](/api-reference/courier/objects#pageinfo) | Yes | For the next page. |
+
+## RiderStatus
+
+Where a rider is with your company.
+
+- `PENDING`: invited, not answered. Next: `ACTIVE`, `DECLINED` or `EXPIRED`. Do: ask them to open the app
+- `ACTIVE`: on your team; can get jobs. Next: `DETACHED`
+- `DECLINED`: said no. Final. Do: invite again if you agree with them
+- `EXPIRED`: 7 days passed, or you withdrew it or invited them again. Final. Do: invite again
+- `DETACHED`: left or was removed. Final
+
+## StopAction
+
+A call you can make now for this stop, for the rider who has the job. An empty list means nothing to do here yet, or ever.
+
+- `START`: `startStop`
+- `ARRIVE`: `arriveAtStop`
+- `GET_PICKUP_CODE`: `getPickupCode`
+- `COMPLETE`: `completeStop`
+- `FAIL`: `failStop`
+
+## StopActionResult
+
+What the action did.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The stop you acted on. |
+| `job` | [JobProgress](/api-reference/courier/objects#jobprogress) | Yes | The job as it is now. Go on with `nextStopId`. |
+| `returnStopIds` | array of string (uuid) | Yes | Returns to the sender that a failed drop-off added. Else empty. |
+| `skippedStopIds` | array of string (uuid) | Yes | Drop-offs a failed pickup made pointless. Else empty. |
+| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to a failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it. |
+| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check the trip pay of a failed pickup before paying it. Null: no check. |
+
+## StopCustomer
+
+The exact place and who to ask for. Personal data: show it to the rider and delete it when the job is over.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `addressLine1` | string | Yes | Street address. |
+| `floor` | string or null | Yes | Floor or unit. Null when not given. |
+| `landmark` | string or null | Yes | Something near it. Null when not given. |
+| `lat` | number or null | Yes | Latitude of the pin. Null when there is no good pin: use the address. -90 to 90. |
+| `lon` | number or null | Yes | Longitude of the pin. Null together with `lat`. -180 to 180. |
+| `contactName` | string or null | Yes | Who to ask for. Null when not given. |
+| `contactPhone` | string or null | Yes | Their phone, with country code. Null when not given. |
+| `instructions` | string or null | Yes | Their note for the rider. Null when not given. |
+
+## StopFailReason
+
+Why a stop could not be done.
+
+- `RECIPIENT_UNREACHABLE`: nobody answers at the stop
+- `ADDRESS_NOT_FOUND`: the place cannot be found
+- `RECIPIENT_REFUSED`: they refuse to hand over or take the goods
+- `ACCESS_DENIED`: the rider cannot get in
+- `UNSAFE`: the place is not safe
+- `OTHER`: something else; add a `note`
+
+## StopKind
+
+What happens at a stop.
+
+- `PICKUP`: the rider collects packages
+- `DROPOFF`: the rider delivers packages
+- `RETURN`: packages go back to the sender. Added when a drop-off fails
+- `HANDOVER`: packages change rider at a sorting centre. Only in the app
+
+## StopPackage
+
+A package at a stop.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The package. The same id at its pickup and its drop-off. |
+| `name` | string or null | Yes | What the sender called it. Null unless `customerDetails` is `VISIBLE`. |
+| `description` | string or null | Yes | More about it. Null when not given, or unless `customerDetails` is `VISIBLE`. |
+| `quantity` | integer | Yes | How many pieces. At least 1. |
+| `packageType` | string | Yes | Its type. |
+
+## StopProgress
+
+Where a stop is.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The stop. |
+| `kind` | [StopKind](/api-reference/courier/objects#stopkind) | Yes | What happens there. |
+| `status` | [StopStatus](/api-reference/courier/objects#stopstatus) | Yes | Where it is now. |
+| `actions` | array of [StopAction](/api-reference/courier/objects#stopaction) | Yes | What you can do now. Empty: nothing. |
+
+## StopStatus
+
+Where a stop is.
+
+- `PENDING`: not started; an earlier stop comes first. Next: `EN_ROUTE`, `SKIPPED` or `CANCELLED`. Do: wait
+- `EN_ROUTE`: the rider is on the way. Set by Waysdrop when the job is accepted or the stop before it ends. Next: `ARRIVED`, `COMPLETED`, `FAILED`, `SKIPPED` or `CANCELLED`. Do: call `arriveAtStop` when there
+- `ARRIVED`: the rider is there. Next: `COMPLETED` or `FAILED`. Do: finish it
+- `COMPLETED`: final. Done
+- `FAILED`: final. It could not be done; `failedReason` says why
+- `SKIPPED`: final. Not visited, because its packages were never collected
+- `CANCELLED`: final. Removed with the job or by the sender
+
+## TotalWeight
+
+All packages together.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `kg` | string | Yes | Kilograms, as a decimal string. Pattern `^[0-9]+(\.[0-9]+)?$`. |
+| `quantity` | integer | Yes | How many pieces. At least 1. |
+
+## TripPayReview
+
+The check of the pay for a failed pickup.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `status` | [TripPayReviewStatus](/api-reference/courier/objects#trippayreviewstatus) | Yes | Where the check is. |
+| `amount` | [MoneyWire](/api-reference/courier/objects#moneywire) | Yes | What your company gets if it is approved, after commission. |
+
+## TripPayReviewStatus
+
+Where the check of the trip pay is.
+
+- `UNDER_REVIEW`: staff are checking it; nothing is paid yet. Next: `APPROVED` or `REJECTED`. Do: nothing, wait for `job.changed`
+- `APPROVED`: final. It was paid to your company
+- `REJECTED`: final. It is not paid. Contact support if you have a question
+
+## Vehicle
+
+A vehicle of your company.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | The vehicle. |
+| `type` | object | Yes | What it is. |
+| `type.id` | string (uuid) | Yes | From `listVehicleTypes`. |
+| `type.name` | string | Yes | Its name. |
+| `riderId` | string (uuid) or null | Yes | Who rides it. Null: nobody. |
+| `status` | [VehicleStatus](/api-reference/courier/objects#vehiclestatus) | Yes | Whether it can work. |
+| `approval` | [VehicleApproval](/api-reference/courier/objects#vehicleapproval) | Yes | `VERIFIED` unless Waysdrop staff blocked it. |
+| `registrationNumber` | string or null | Yes | Number plate. Null when not given. |
+| `vin` | string or null | Yes | Chassis number. Null when not given. |
+| `make` | string or null | Yes | Maker. Null when not given. |
+| `model` | string or null | Yes | Model. Null when not given. |
+| `year` | string or null | Yes | Year made. Null when not given. |
+| `colour` | string or null | Yes | Colour. Null when not given. |
+| `imageUrl` | string (uri) | Yes | A photo of it. |
+| `papers` | array of [VehiclePaper](/api-reference/courier/objects#vehiclepaper) | Yes | Its papers. Empty: none known. |
+| `createdAt` | string (date-time) | Yes | When it was added. |
+| `updatedAt` | string (date-time) | Yes | The last change. |
+
+## VehicleApproval
+
+Whether Waysdrop allows the vehicle. You can't set it. A vehicle you add is `VERIFIED` at once, and changing it does not alter this.
+
+- `VERIFIED`: allowed; it can get jobs
+- `UNVERIFIED`: Waysdrop staff blocked it. It gets no new jobs until they allow it again. Do: contact support
+
+## VehiclePage
+
+A page of vehicles.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of [Vehicle](/api-reference/courier/objects#vehicle) | Yes | Newest first. |
+| `page` | [PageInfo](/api-reference/courier/objects#pageinfo) | Yes | For the next page. |
+
+## VehiclePaper
+
+One paper of a vehicle. The file is never shown.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `paper` | `VEHICLE_INSURANCE`, `VEHICLE_LICENSE`, `DRIVER_LICENSE`, `RIDERS_CARD`, `HACKNEY_PERMIT`, `CMR_PAPER`, `NURTW_MEMBERSHIP_CARD` | Yes | Which paper. |
+| `onFile` | boolean | Yes | True: we have it. |
+| `expiresOn` | string (date) or null | Yes | The date on it. After that date the vehicle can lose jobs that need it. Null when nobody said. |
+
+## VehiclePhoto
+
+A stored photo.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `imageUrl` | string (uri) | Yes | Send it as `imageUrl`. Anyone with this address can see the photo. |
+
+## VehicleStatus
+
+Whether the vehicle can work. You set it.
+
+- `AVAILABLE`: can work. The only one that gets jobs
+- `UNAVAILABLE`: not in use
+- `IN_REPAIR`: being repaired
+- `FAULTY`: broken
+
+## VehicleType
+
+A kind of vehicle.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | Yes | Send it as `typeId`. |
+| `name` | string | Yes | Its name. |
+
+## VehicleTypeList
+
+Every kind.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `items` | array of [VehicleType](/api-reference/courier/objects#vehicletype) | Yes | All of them, by name. No pages. |
+
+## WaitingForPayment
+
+An accepted request that the customer still has to pay.
+
+| Field | Type | Always there | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | Your rider who accepted. |
+| `payBy` | string (date-time) | Yes | The customer has until then. It can move a little later. |
+

@@ -1,0 +1,105 @@
+---
+title: "When something goes wrong"
+description: "Failed pickup, failed drop-off and return, cancellations, moved addresses, and a rider who can't finish"
+---
+
+## A pickup or drop-off cannot be done
+
+Report it. The call is `POST /api/courier/stops/{stopId}/fail`, and needs `jobs:run`:
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c002/fail" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+    "location": { "lat": 6.5095, "lon": 3.3711, "accuracyM": 12, "capturedAt": "2026-12-24T10:19:58.000Z", "mocked": false },
+    "reason": "RECIPIENT_UNREACHABLE",
+    "note": "No answer after three calls"
+  }'
+```
+
+`reason` is one of:
+
+| `reason` | Meaning |
+| --- | --- |
+| `RECIPIENT_UNREACHABLE` | Nobody answers at the stop |
+| `ADDRESS_NOT_FOUND` | The place cannot be found |
+| `RECIPIENT_REFUSED` | They refuse to hand over or take the goods |
+| `ACCESS_DENIED` | The rider cannot get in |
+| `UNSAFE` | The place is not safe |
+| `OTHER` | Something else: add a `note` (up to 280 characters) |
+
+The `location` must be under 2 minutes old.
+
+### Failing a drop-off
+
+The rider must have **arrived, still be there, and have waited 5 minutes** (no wait for `UNSAFE`). If not, you get `STOP_TRANSITION_CONFLICT` and `details.refusal` says what is missing:
+
+| `details.refusal` | Fix |
+| --- | --- |
+| `NOT_ARRIVED` | Arrive first |
+| `WAIT_LONGER` | Wait until `details.canFailAt` |
+| `REPORTED_TOO_FAR` | The location you sent is not at the stop |
+| `NO_LIVE_LOCATION` | We have no position of the rider: send it again |
+| `STALE_LIVE_LOCATION` | Our last position is over 2 minutes old: send a new one |
+| `LIVE_TOO_FAR` | Our last position is not at the stop |
+| `LOW_ACCURACY` | The position is not exact enough (over 100 m) |
+| `MOCK_LOCATION` | The position is marked as simulated |
+
+### Failing a pickup
+
+The rider may report it before or after arriving. `RECIPIENT_UNREACHABLE` only after arriving.
+
+### The last wait
+
+For `RECIPIENT_UNREACHABLE`, and for a pickup where the rider had arrived (except `UNSAFE`), a **last wait of 10 minutes** starts. The stop stays `ARRIVED` and gets `graceEndsAt`.
+
+- Until then you can still complete it (the person turned up).
+- After it, the stop fails by itself and you get `job.changed`.
+- Do not report it again: you get `STOP_TRANSITION_CONFLICT` with `details.graceEndsAt`.
+
+### What happens next
+
+| What failed | What happens |
+| --- | --- |
+| A drop-off | A `RETURN` stop is added: take the goods back. Its id is in `returnStopIds` |
+| A pickup | The drop-offs that needed it are `SKIPPED` (`skippedStopIds`). When nothing is left, the job is `CANCELLED` |
+| A return | It cannot fail. Contact Waysdrop support |
+
+The answer to `fail` is a `StopActionResult`: `job` (the job as it is now), `returnStopIds`, `skippedStopIds`, `tripPay` and `tripPayReview`.
+
+### Pay for a failed pickup
+
+The trip can still earn pay. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, **Waysdrop staff check the trip before paying it**. We may also check other trips. While they do, `tripPay` is `null` and `tripPayReview` is:
+
+{/* contract: TripPayReview */}
+```json
+{ "status": "UNDER_REVIEW", "amount": { "amountMinor": "50000", "currency": "NGN" } }
+```
+
+You need to do nothing. `job.changed` comes when it is `APPROVED` (paid, `tripPay` filled in) or `REJECTED` (not paid; contact support with questions). This check is not needed when the rider had the Waysdrop app open at the pickup, so riders who keep the app open are paid at once.
+
+## The job is cancelled
+
+A customer or Waysdrop can cancel a job. A failed pickup can end it too. You get `job.cancelled` with the `riderId` who had it: **tell the rider to stop.** Stop calls no longer work (`404` or `409`), and `GET /api/courier/jobs/{jobId}` hides the customer's details.
+
+## The address changes
+
+A customer can move a drop-off while the job runs. You get `job.changed` (`changes` says what moved, such as `STOPS` or `PAY`). Read the job again and show the rider the new address. **Never keep your own copy of an address as the truth.** Read the job after every event.
+
+## The rider cannot finish
+
+| Situation | What to do |
+| --- | --- |
+| Before collection, the rider can't do it | [Give it to another rider](/courier/requests#give-it-to-another-rider) (`assign`) |
+| After collection | Riders hand the job over in the Waysdrop app. You get `job.assigned` (to your rider) or `job.unassigned` (to someone else's) |
+| Nobody can | Contact Waysdrop support |
+| A handover is in progress | Calls answer `TRANSFER_IN_PROGRESS`: wait until it is finished or cancelled |
+
+`job.unassigned` means the job left your company. Tell your rider to stop.
+
+## Your system is down
+
+Nothing stops. Your riders keep working in the Waysdrop app, and Waysdrop [sends webhooks again](/courier/webhooks#retries) for up to 3 days. When you are back, read your active jobs (`GET /api/courier/jobs`) rather than rely on the events you missed.

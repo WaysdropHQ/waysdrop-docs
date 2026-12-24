@@ -1,0 +1,98 @@
+---
+title: "Limits"
+description: "How many calls you can make, the headers that tell you, and what to do at a limit"
+---
+
+`GET /api/courier/me` has your own numbers in `limits`. These are the starting ones.
+
+| Limit | How many |
+| --- | --- |
+| One key | 300 calls a minute; a test key 60 |
+| All keys of your company | 600 calls a minute |
+| One internet address, each call | 600 a minute, counted before the key is read |
+| Calls with a key we do not accept (wrong, revoked or expired) | 30 in 10 minutes from one address |
+| Positions | 3,000 a minute, 1 to 100 in one call |
+| Invitations | 20 a day |
+| New vehicles | 50 a day. A new plate or VIN on a vehicle you have counts too; the same one sent again does not |
+| Files uploading at once | 5 for your company (proofs and vehicle photos) |
+| Webhook addresses | 4 for test and 16 for live |
+| Job details | 2,000 a day ([see below](#job-details)) |
+| Practice jobs | 50 a day |
+| Other [practice limits](#practice) | With a test key only |
+
+Every call with a good key counts, also a failed one and a repeat. Test and live are counted apart.
+
+The two limits for an internet address count whatever key is sent from it. They answer with `details.limit` `requests_per_ip` or `refused_keys_per_address`. After 30 refused keys, the next refused one gets `429` instead of `401`; good keys from that address still work.
+
+## Per call
+
+Each call also has its own limit, per key, a minute. Where it says "per rider", it is counted per key **and rider**.
+
+| Call | A minute |
+| --- | --- |
+| `GET /api/courier/jobs/{jobId}` | 240 |
+| `GET /api/courier/jobs/requests` | 120 |
+| `GET /api/courier/jobs` | 120 |
+| `GET /api/courier/riders` | 120 |
+| `GET /api/courier/riders/{riderId}` | 120 |
+| `GET /api/courier/vehicles` | 120 |
+| `GET /api/courier/vehicles/{vehicleId}` | 120 |
+| `GET /api/courier/me` | 60 |
+| `POST /api/courier/jobs/{jobId}/decline` | 60 |
+| `POST /api/courier/stops/{stopId}/on-the-way` | 60 per rider |
+| `POST /api/courier/stops/{stopId}/arrive` | 60 per rider |
+| `GET /api/courier/practice/events` | 60 |
+| `PATCH /api/courier/riders/{riderId}` | 60 |
+| `POST /api/courier/riders/locations` | 60 |
+| `GET /api/courier/vehicle-types` | 60 |
+| `PATCH /api/courier/vehicles/{vehicleId}` | 60 |
+| `POST /api/courier/jobs/{jobId}/accept` | 30 |
+| `POST /api/courier/jobs/{jobId}/assign` | 30 |
+| `GET /api/courier/stops/{stopId}/pickup-code` | 30 per rider |
+| `POST /api/courier/proofs` | 30 per rider |
+| `POST /api/courier/practice/jobs` | 30 |
+| `POST /api/courier/practice/jobs/{jobId}/events` | 30 |
+| `DELETE /api/courier/riders/{riderId}` | 30 |
+| `POST /api/courier/vehicles` | 30 |
+| `POST /api/courier/vehicle-photos` | 30 |
+| `DELETE /api/courier/vehicles/{vehicleId}` | 30 |
+| `POST /api/courier/stops/{stopId}/complete` | 20 per rider |
+| `POST /api/courier/stops/{stopId}/fail` | 20 per rider |
+| `POST /api/courier/riders` | 20 |
+
+## Practice
+
+With a test key these also apply. `GET /api/courier/me` does not list them.
+
+| `details.limit` | How many |
+| --- | --- |
+| `practice_changes_per_day` | 10,000 changes a day with a test key, positions calls included |
+| `practice_images_per_day` | 200 images a day |
+| `practice_riders` | 20 riders at a time, the two invented ones included |
+| `practice_vehicles` | 20 vehicles at a time, the two invented ones included |
+
+For the last two, don't wait out `Retry-After`: it can be days. Remove a rider or a vehicle. Each one you added is deleted after 7 days.
+
+## The headers
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | The limit closest to running out |
+| `X-RateLimit-Remaining` | Calls left in it |
+| `X-RateLimit-Reset` | Seconds until it is full again |
+
+## At the limit
+
+A `429` `RATE_LIMITED` names the limit in `details.limit` and has a `Retry-After` header. Wait that many seconds, double the wait on each further `429`, and add a random part of a second so your servers do not all retry together. Then send the same request again, with the same `Idempotency-Key` if the call takes one.
+
+With `uploads_at_once`, let one upload finish before you start the next; the wait is about a second.
+
+If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works. Too many practice changes of your company at once answer the same.
+
+## Job details
+
+Only `GET /api/courier/jobs/{jobId}` gives a customer's address and contact, and it is limited to 2,000 a day. To watch whether something changed, use `job.changed` webhooks, or `GET /api/courier/jobs`, which has the stops and their states and does not count here. Read the job details when you need the address.
+
+## Poll or webhooks?
+
+Use webhooks. If you must poll, ask for requests and jobs every 10 seconds or less often: 6 calls a minute each, well inside your limit.

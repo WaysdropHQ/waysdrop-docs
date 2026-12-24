@@ -26,6 +26,38 @@
 - [Why did I get this error?](storefront/errors.mdx)
 - [Going live](storefront/going-live.mdx)
 
+## Courier API
+
+- [Courier API overview](courier/overview.mdx)
+- [Courier quickstart](courier/quickstart.mdx)
+- [How it works](courier/how-it-works.mdx)
+- [Keys and permissions](courier/keys.mdx)
+- [Requests, answers and retries](courier/basics.mdx)
+- [Answer requests](courier/requests.mdx)
+- [Run a job](courier/running-a-job.mdx)
+- [When something goes wrong](courier/problems.mdx)
+- [Send your riders' positions](courier/positions.mdx)
+- [Riders and vehicles](courier/riders-and-vehicles.mdx)
+- [Pay](courier/pay.mdx)
+- [Webhooks](courier/webhooks.mdx)
+- [Events](courier/events.mdx)
+- [Practice mode](courier/practice.mdx)
+- [Limits](courier/limits.mdx)
+- [Why did I get this error?](courier/errors.mdx)
+- [Common mistakes](courier/common-mistakes.mdx)
+- [Going live](courier/going-live.mdx)
+- [Changelog](courier/changelog.mdx)
+
+## Courier API reference
+
+- [Account](api-reference/courier/account.mdx)
+- [Jobs](api-reference/courier/jobs.mdx)
+- [Stops](api-reference/courier/stops.mdx)
+- [Riders](api-reference/courier/riders.mdx)
+- [Vehicles](api-reference/courier/vehicles.mdx)
+- [Practice](api-reference/courier/practice.mdx)
+- [Objects](api-reference/courier/objects.mdx)
+
 ## API reference
 
 - [API module](api-reference/api.mdx)

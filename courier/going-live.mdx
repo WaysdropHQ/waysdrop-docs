@@ -1,0 +1,43 @@
+---
+title: "Going live"
+description: "The checklist before real jobs arrive"
+---
+
+## Checklist
+
+**Access and keys**
+
+- [ ] The owner asked for [live access](/courier/keys#live-access), and `GET /api/courier/me` shows `liveAccess: APPROVED`.
+- [ ] A **live** key with only the permissions your system needs, saved in a secret store.
+- [ ] The key is on your server only: never in a web page, app or code repository.
+- [ ] You know how to replace it, and who turns it off if it leaks.
+
+**Riders and vehicles**
+
+- [ ] Every rider who should get jobs is `ACTIVE`, rides an `AVAILABLE` vehicle, and has job requests on in the app.
+- [ ] Your system sends their real positions every 10 seconds on a job and every minute when free, or they keep the app open.
+
+**Your code**
+
+- [ ] Every write sends an `Idempotency-Key`, saved before you send, and a retry reuses it.
+- [ ] You follow `actions` and `nextStopId`.
+- [ ] You handle `PENDING_PAYMENT`: you do not send the rider until `job.assigned`.
+- [ ] You handle `job.cancelled` and `job.unassigned`: the rider is told to stop.
+- [ ] You handle a [failed pickup or drop-off](/courier/problems) and the return stop.
+- [ ] Unknown states, codes and events are ignored safely, not crashes.
+- [ ] Customer details are deleted when a job is over.
+- [ ] You log `correlationId`, never keys, codes or customers' details.
+
+**Webhooks**
+
+- [ ] A **live** address exists, with its own secret.
+- [ ] You check the signature on the raw body, and answer within 10 seconds.
+- [ ] The same event twice does nothing the second time.
+- [ ] After downtime you read your active jobs.
+
+**Practice**
+
+- [ ] With a test key you ran `simple`, `three_drops`, `pay_on_delivery`, `price_offer` and `return`, and played `customer_cancels`, `another_courier_accepts` and `customer_misses_payment`.
+- [ ] You checked a test [webhook address](/courier/webhooks) end to end.
+
+Then change the key. Nothing else in your code needs to change.

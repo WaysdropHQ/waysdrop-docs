@@ -1,0 +1,327 @@
+---
+title: "Courier quickstart"
+description: "Your first call in five minutes, then a whole practice job from request to delivered"
+---
+
+In this page you make a test key, check it, and run one practice job from start to end with `curl`. Nothing here rings a real customer or moves money.
+
+**Before you start** you need: the owner of a courier company account, a terminal, and `curl`. You do not need riders, vehicles or a web address yet. Practice mode invents them.
+
+## 1. Make a test key
+
+On the courier website, the company's owner opens **API** and presses **Create a test key**, gives it a name and presses **Create key**. No approval is needed, and every permission is already ticked.
+
+The key starts with `wsc_test_` and is shown **once**. Copy it into an environment variable, so it never lands in your code:
+
+```bash
+export WAYSDROP_COURIER_KEY="paste your key here"
+```
+
+<Warning>
+Keys work from your own server only. Never put one in a web page, a phone app or your code repository.
+</Warning>
+
+## 2. Check the key
+
+```bash
+curl https://api.waysdrop.com/api/courier/me \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+{/* contract: getCourierAccount */}
+```json
+{
+    "success": true,
+    "message": "Account",
+    "data": {
+        "company": { "id": "0193b2f4-0000-7000-8000-00000000a001", "name": "Swift Riders Ltd" },
+        "key": {
+            "name": "My first key",
+            "hint": "wsc_test_ab12…f9e0",
+            "mode": "test",
+            "scopes": ["jobs:read", "jobs:respond", "jobs:run", "riders:manage", "vehicles:manage", "location:write"],
+            "expiresAt": null
+        },
+        "livemode": false,
+        "liveAccess": "NOT_REQUESTED",
+        "limits": {
+            "requestsPerMinute": 60,
+            "companyRequestsPerMinute": 600,
+            "positionsPerMinute": 3000,
+            "locationsPerCall": 100,
+            "riderInvitesPerDay": 20,
+            "newVehiclesPerDay": 50,
+            "jobDetailReadsPerDay": 2000,
+            "practiceJobsPerDay": 50
+        }
+    }
+}
+```
+
+`scopes` is what your key may do. For this page it needs `jobs:read`, `jobs:respond` and `jobs:run`. If a call answers `API_KEY_SCOPE_REQUIRED`, the owner adds the permission under API.
+
+## 3. Make a practice job
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/practice/jobs \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"scenario": "simple"}'
+```
+
+{/* contract: createPracticeJob */}
+```json
+{
+    "success": true,
+    "message": "Practice job made",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "ASSIGNING",
+        "riderId": null,
+        "actions": ["ACCEPT", "DECLINE"],
+        "nextStopId": null,
+        "stops": [
+            { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "status": "PENDING", "actions": [] },
+            { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "status": "PENDING", "actions": [] }
+        ]
+    }
+}
+```
+
+`Idempotency-Key` is a new value for each action. If a call times out, send it again **with the same value** and nothing happens twice. [More](/courier/basics#safe-retries).
+
+The ids in this page are examples. Use the ones your calls return:
+
+```bash
+export JOB_ID="the jobId you got"
+```
+
+## 4. See the request
+
+A request is a job your riders may take. It is also how you find out which rider can take it. A practice request stays open for 30 minutes; after that, make a new job.
+
+```bash
+curl https://api.waysdrop.com/api/courier/jobs/requests \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+{/* contract: listJobRequests */}
+```json
+{
+    "success": true,
+    "message": "Requests",
+    "data": {
+        "items": [
+            {
+                "object": "job_request",
+                "id": "0193b2f4-0000-7000-8000-00000000d001",
+                "livemode": false,
+                "practice": {
+                    "dropoffCode": "1234",
+                    "wrongCode": "0000",
+                    "standHere": { "lat": 6.6018, "lon": 3.3515 },
+                    "standTooFar": { "lat": 6.7018, "lon": 3.3515 }
+                },
+                "status": "ASSIGNING",
+                "actions": ["ACCEPT", "DECLINE"],
+                "offers": [
+                    {
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                        "riderName": "Tunde Example",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
+                        "distanceToPickupKm": 3,
+                        "nextJob": false
+                    },
+                    {
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a102",
+                        "riderName": "Amina Example",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
+                        "distanceToPickupKm": 5,
+                        "nextJob": false
+                    }
+                ],
+                "pay": { "amountMinor": "150000", "currency": "NGN" },
+                "customerPaysAfterAccept": false,
+                "waitingForPayment": null,
+                "payOnDelivery": false,
+                "isReturn": false,
+                "timing": { "urgency": "STANDARD", "from": null, "to": null, "timeZone": null },
+                "vehicleType": "Motorcycle",
+                "goods": {
+                    "totalWeight": { "kg": "0.5", "quantity": 1 },
+                    "packageTypes": ["Documents"],
+                    "handling": ["KEEP_DRY"],
+                    "deliverWithinMinutes": null,
+                    "highValue": false,
+                    "checkRecipientId": false
+                },
+                "stops": [
+                    { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "position": 1, "area": { "city": "Ikeja", "state": "Lagos", "countryCode": "NG" }, "windowStart": null, "windowEnd": null },
+                    { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "position": 2, "area": { "city": "Yaba", "state": "Lagos", "countryCode": "NG" }, "windowStart": null, "windowEnd": null }
+                ],
+                "distanceKm": 12,
+                "createdAt": "2026-12-24T09:00:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+`pay` is what your company gets: `"150000"` NGN is 1,500.00 naira. A test key has two invented riders, so `offers` holds two. Find the item whose `id` is your job's, and pick a `riderId` from its `offers`:
+
+```bash
+export RIDER_ID="the offers[0].riderId you got"
+```
+
+## 5. Accept it
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/$JOB_ID/accept" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"riderId\": \"$RIDER_ID\"}"
+```
+
+The answer has `status: ASSIGNED`: the job is your rider's, and the pickup is already `EN_ROUTE`.
+
+`OFFER_NOT_FOUND` with `details.reason` `COURIER_BUSY` means this rider still has an earlier practice job. Use the other rider.
+
+## 6. Read the job
+
+```bash
+curl "https://api.waysdrop.com/api/courier/jobs/$JOB_ID" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+This is the only call with the address and contact. Look for `nextStopId` (the stop to work on), the stop `actions` (what you can call now), and `practice.standHere` (where to "stand" in practice). Save the pickup's id:
+
+```bash
+export PICKUP_ID="the nextStopId you got"
+```
+
+## 7. Arrive at the pickup
+
+Send where the rider is. In practice, use `practice.standHere`.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/$PICKUP_ID/arrive" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"riderId\": \"$RIDER_ID\", \"location\": {\"lat\": 6.6018, \"lon\": 3.3515, \"accuracyM\": 12}}"
+```
+
+The answer shows the pickup `ARRIVED`, with the actions `GET_PICKUP_CODE`, `COMPLETE` and `FAIL`. Don't call `complete` here: at a pickup it is only for [when the sender can't confirm](/courier/running-a-job#when-nobody-can-confirm).
+
+## 8. Show the pickup code
+
+At a pickup the **rider shows** a code, and the person handing over confirms it on their side.
+
+```bash
+curl "https://api.waysdrop.com/api/courier/stops/$PICKUP_ID/pickup-code?riderId=$RIDER_ID" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+In practice nobody is there to confirm, so you play the sender:
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/$JOB_ID/events" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"event": "sender_confirms_pickup"}'
+```
+
+The job is now `IN_TRANSIT`: the pickup is done and the rider is on the way to the drop-off.
+
+{/* contract: playPracticeEvent */}
+```json
+{
+    "success": true,
+    "message": "Done",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "IN_TRANSIT",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "actions": [],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "stops": [
+            { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "status": "COMPLETED", "actions": [] },
+            { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "status": "EN_ROUTE", "actions": ["ARRIVE"] }
+        ]
+    }
+}
+```
+
+## 9. Arrive at the drop-off
+
+Read the job again (step 6): `practice.standHere` is now the drop-off, and `nextStopId` is its id. The `lat` and `lon` below are already the drop-off of the `simple` job.
+
+```bash
+export DROPOFF_ID="the nextStopId you got"
+
+curl -X POST "https://api.waysdrop.com/api/courier/stops/$DROPOFF_ID/arrive" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"riderId\": \"$RIDER_ID\", \"location\": {\"lat\": 6.5095, \"lon\": 3.3711, \"accuracyM\": 12}}"
+```
+
+## 10. Finish it
+
+In real life the receiver reads a 4-digit code to the rider. In practice it is `practice.dropoffCode`.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/$DROPOFF_ID/complete" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d "{\"riderId\": \"$RIDER_ID\", \"location\": {\"lat\": 6.5095, \"lon\": 3.3711, \"accuracyM\": 12}, \"code\": \"1234\"}"
+```
+
+{/* contract: completeStop */}
+```json
+{
+    "success": true,
+    "message": "Stop completed",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "DELIVERED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [],
+            "nextStopId": null,
+            "stops": [
+                { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "status": "COMPLETED", "actions": [] },
+                { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "status": "COMPLETED", "actions": [] }
+            ]
+        },
+        "returnStopIds": [],
+        "skippedStopIds": [],
+        "tripPay": null,
+        "tripPayReview": null
+    }
+}
+```
+
+`nextStopId` is `null`: the job is done.
+
+## 11. See the events your system would get
+
+```bash
+curl https://api.waysdrop.com/api/courier/practice/events \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+These are the bodies a webhook address receives. [Set one up](/courier/webhooks) to get them as they happen.
+
+## Next
+
+- [How it works](/courier/how-it-works): the states a job moves through.
+- [Answer requests](/courier/requests) and [run a job](/courier/running-a-job): the real versions of steps 4 to 10.
+- [Practice mode](/courier/practice): make things go wrong on purpose.
+- [Going live](/courier/going-live): a live key is the only change in your code.
