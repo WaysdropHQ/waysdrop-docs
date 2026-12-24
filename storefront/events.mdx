@@ -237,6 +237,7 @@ Three rules keep you safe:
         "object": {
             "object": "checkout_session",
             "id": "0193b2f4-0000-7000-8000-00000000f001",
+            "checkoutId": "0193b2f4-0000-7000-8000-00000000f001",
             "status": "PAID",
             "total": { "amountMinor": "1550000", "currency": "NGN" },
             "orderIds": ["0193b2f4-0000-7000-8000-00000000e001"],
@@ -249,7 +250,7 @@ Three rules keep you safe:
 }
 ```
 
-These go only to endpoints of the account whose API key placed the checkout, so they are always about **your website's** orders. Find your checkout by any of the `orderIds` you saved.
+These go only to endpoints of the account whose API key placed the checkout, so they are always about **your website's** orders. Find your checkout by `checkoutId`, or by any of the `orderIds` you saved.
 
 ## Order events
 
@@ -277,26 +278,38 @@ These go only to endpoints of the account whose API key placed the checkout, so 
         "object": {
             "object": "order",
             "id": "0193b2f4-0000-7000-8000-00000000e001",
+            "orderId": "0193b2f4-0000-7000-8000-00000000e001",
             "orderNumber": "ORD-100045",
+            "source": "STOREFRONT_API",
             "status": "CONFIRMED",
             "fulfillmentType": "DELIVERY",
+            "method": "DELIVERY",
             "deliveryId": "0193b2f4-0000-7000-8000-00000000d002",
             "trackingId": "WD-ORD-2M4N8P",
             "checkoutSessionId": "0193b2f4-0000-7000-8000-00000000f001",
+            "checkoutId": "0193b2f4-0000-7000-8000-00000000f001",
+            "paymentReference": "PAY-0001",
+            "branchId": "0193b2f4-0000-7000-8000-00000000b001",
             "store": { "id": "0193b2f4-0000-7000-8000-00000000b001", "name": "Example Store" },
             "items": [
                 {
                     "id": "0193b2f4-0000-7000-8000-00000000e101",
+                    "orderItemId": "0193b2f4-0000-7000-8000-00000000e101",
                     "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                    "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+                    "sku": "BX-M",
                     "name": "Cotton Boxers",
                     "quantity": 1,
-                    "unitPrice": { "amountMinor": "833", "currency": "USD" }
+                    "unitPrice": { "amountMinor": "833", "currency": "USD" },
+                    "charge": { "amountMinor": "1250000", "currency": "NGN" }
                 }
             ],
             "itemsTruncated": false,
             "subtotal": { "amountMinor": "833", "currency": "USD" },
             "deliveryFee": { "amountMinor": "167", "currency": "USD" },
             "total": { "amountMinor": "1033", "currency": "USD" },
+            "charge": { "amountMinor": "1550000", "currency": "NGN" },
+            "dueOnDelivery": { "amountMinor": "0", "currency": "NGN" },
             "createdAt": "2026-12-10T10:00:00.000Z",
             "updatedAt": "2026-12-10T10:09:00.000Z"
         }
@@ -322,6 +335,7 @@ These go only to endpoints of the account whose API key placed the checkout, so 
             "kind": "refund",
             "status": "SUCCESS",
             "amount": { "amountMinor": "1033", "currency": "USD" },
+            "charge": { "amountMinor": "1550000", "currency": "NGN" },
             "orderId": "0193b2f4-0000-7000-8000-00000000e001",
             "deliveryId": "0193b2f4-0000-7000-8000-00000000d002",
             "createdAt": "2026-12-10T11:00:00.000Z"
@@ -330,16 +344,32 @@ These go only to endpoints of the account whose API key placed the checkout, so 
 }
 ```
 
-Three things that surprise people:
+### What an order event tells you
 
-- **You also get events for orders from elsewhere.** Your store's sales in the Waysdrop app send the same `order.*` events. Look the `id` up among the orders you saved, and ignore it (or use it for your stock) when it is not one of yours.
+The fields go by the same names as when you [read an order](/storefront/payment#read-an-order), so you need no second call to match one to your records:
+
+| Field | Meaning |
+| --- | --- |
+| `orderId` | The order. The same value as `id` |
+| `source` | Where it was placed: `STOREFRONT_API` (your site), `WIDGET` (the Waysdrop widget), `WAYSDROP` (the Waysdrop app or website). New values can appear: treat an unknown one as not your site. null on some old orders |
+| `checkoutId`, `paymentReference` | The payment it belongs to. Orders paid together share them |
+| `branchId` | The store or branch that sells it. When a branch handles an order of the main store, `store` is that branch |
+| `method` | `DELIVERY` or `PICKUP` |
+| `items[].orderItemId`, `variantId`, `sku` | What was bought. `sku` is your own code, when you set one |
+| `charge` | What the checkout charges for this order, in the shopper's currency. On an item: the whole line, after discounts |
+| `dueOnDelivery` | Still to collect at the door, in the same currency |
+
+Events made before these fields existed do not have them, also when they are sent again with replay. Treat a missing field like `null`, and [read the order](/storefront/payment#read-an-order) when you need it.
+
+Two things that surprise people:
+
+- **You also get events for orders from elsewhere.** Your store's sales in the Waysdrop app send the same `order.*` events. Look at `source`, and use `orderId` to find your own record. Ignore the rest, or use them for your stock.
 - **An unpaid order sends no `order.*` event.** The store never received it. You get `checkout.cancelled`.
-- **The names differ from the API.** The event's `id` is the API's `orderId`, `fulfillmentType` is `method`, and `store.id` is `branchId`.
 
 ### Money in events
 
 <Warning>
-**Amounts in `order.*` and `payment.*` events are in US dollars**, whatever currency the shopper paid in. Do not compare them with your own totals or print them on a receipt. For the amount in the shopper's currency, read the order. The `total` of `checkout.paid` is in the currency the shopper paid in.
+**In `order.*` and `payment.*` events, `unitPrice`, `subtotal`, `deliveryFee`, `total` and `amount` are in US dollars**, whatever currency the shopper paid in. Never print them on a receipt. **Use `charge`**: it is in the shopper's currency. On a refund, `charge` is what the shopper got back. It is null on some old records: [read the order](/storefront/payment#read-an-order) then. The `total` of `checkout.paid` is already in the shopper's currency.
 </Warning>
 
 ## Catalogue events

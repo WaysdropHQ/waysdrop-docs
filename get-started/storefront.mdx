@@ -25,7 +25,7 @@ You have a store on Waysdrop and your own website. The Storefront API lets that 
 | Step | Who | Call | What you keep |
 | --- | --- | --- | --- |
 | 1 | Your server | [List products](/storefront/catalogue) | `variantId` (or the product `id` when there are no variants) |
-| 2 | Your server | [Send a code, check it](/storefront/sign-in) | `shopperToken`, for 30 minutes |
+| 2 | Your server | [Send a code, check it](/storefront/sign-in) | `shopperToken`: it ends after 30 minutes unused, at most 2 hours after sign-in |
 | 3 | Your server | [Quote the bag](/storefront/orders#1-quote-the-bag) | `expectedTotalMinor` and `currency` |
 | 4 | Your server | [Place the order](/storefront/orders#2-place-the-order) | each `orderId`, and `paymentUrl` |
 | 5 | Shopper | Pays on Waysdrop's payment page, then comes back to your `returnUrl` | nothing: coming back is not proof of payment |
@@ -65,8 +65,10 @@ All routes start with `/api/stores`. "Token" means the shopper token in the `X-S
 | `POST /api/stores/{storeId}/shoppers/login-code` | [Send a sign-in code](/storefront/sign-in) | |
 | `POST /api/stores/{storeId}/shoppers/verify` | [Check the code, get a shopper token](/storefront/sign-in) | |
 | `GET /api/stores/{storeId}/shoppers/me` | [The shopper and their orders at this store](/storefront/sign-in#show-the-shopper-their-orders) | Token |
+| `POST /api/stores/{storeId}/shoppers/sign-out` | [Sign the shopper out](/storefront/sign-in#sign-the-shopper-out) | Token |
 | `POST /api/stores/{storeId}/quote` | [Price a bag](/storefront/orders#1-quote-the-bag) | Token optional |
 | `POST /api/stores/{storeId}/orders` | [Place the order](/storefront/orders#2-place-the-order) | Token (phone), Key |
+| `GET /api/stores/{storeId}/orders` | [Orders placed through your API keys](/storefront/payment#list-your-orders), with `updatedSince` to catch up | |
 | `GET /api/stores/{storeId}/orders/{orderId}` | [One order](/storefront/payment#read-an-order) | Token optional |
 | `GET /api/stores/{storeId}/price-offers/bounds` | [The prices a shopper may offer](/storefront/price-offers) | Token |
 | `POST /api/stores/{storeId}/price-offers` | [Offer a price](/storefront/price-offers) | Token (phone), Key |
@@ -82,7 +84,7 @@ All routes start with `/api/stores`. "Token" means the shopper token in the `X-S
 Knowing this early saves you a redesign:
 
 - **No calls from the browser.** Every route needs your secret key, so your own server sits between the shopper's browser and Waysdrop.
-- **No list of all your store's orders.** You can read one order by its id, or one signed-in shopper's orders. Save each `orderId` when you place it.
+- **No list of orders from the Waysdrop app.** [The order list](/storefront/payment#list-your-orders) holds the orders placed through your API keys. A signed-in shopper also sees their app orders at your store.
 - **No card form.** Payment happens on Waysdrop's payment page.
 - **No answering of price offers and orders.** Your team accepts orders and answers price offers in the Waysdrop app or store website.
 - **No add-ons list.** A product with `needsChoices: true` needs an add-on this API does not list, so leave it out of your website or send the shopper to the Waysdrop app.

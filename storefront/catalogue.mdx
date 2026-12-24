@@ -215,9 +215,15 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches" -H "api-key: $WAYSDR
 
 `pickup: true` means shoppers can collect orders there.
 
+### Sell from a branch
+
 <Warning>
 **Each branch sells its own copies of products, with their own ids.** The product list shows the main store's copies only. An order with those ids is sold by the main store, and can be collected only there. [The branch's stock](/storefront/stock-and-sync#read-stock) lists them: `branchVariantId`, or `branchProductId` for a product without variants. Quote and order with those to sell from that branch.
 </Warning>
+
+1. Read [the branch's stock](/storefront/stock-and-sync#read-stock): `GET /api/stores/{storeId}/branches/{branchId}/stock`.
+2. For each item, keep `branchVariantId` (or `branchProductId` when it is null) beside the main store's ids.
+3. Quote and order with the branch's ids. For a pickup there, send its `branchId` in `delivery`.
 
 ## Products
 

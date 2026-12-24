@@ -51,7 +51,9 @@ Every error looks like this:
 - **`details.code`** is the stable name of the problem. Switch on it, never on `message`.
 - **`details` can hold more**, such as the new `total` here, `item` (which item, counted from 0) or `field`.
 - **`correlationId`** names this one request. It is also in the `X-Correlation-Id` header of every answer. Log it, and send it to support when you ask for help.
-- **Some errors have no `details.code`:** a badly formed request (`400`, the `message` lists every problem, joined by `; `), a problem with your API key (`401` or `403`), unpaid API usage (`402`) and the general limits (`429`). Use the status for those.
+- **A wrong field** is `400 VALIDATION_FAILED`, and `details.errors` lists each problem as `{ field, message }`.
+- **A refused key or limit** also carries `details.nextStep`: what to do, in plain words.
+- **A very few errors have no code.** [Use the status for those](/storefront/errors#errors-without-a-code).
 
 [Every error, with its cause and fix](/storefront/errors).
 
@@ -59,7 +61,8 @@ Every error looks like this:
 
 - Send JSON with `Content-Type: application/json`.
 - **Unknown fields are refused** with `400`, in the body and in the query. A typing mistake such as `quantitty` fails at once instead of being ignored. (Other Waysdrop routes drop unknown fields; these do not.)
-- Ids are UUIDs. A `400` "Validation failed (uuid is expected)" means one of the ids in the URL is not a UUID, often an empty variable.
+- Ids are UUIDs. A `400` "Validation failed (uuid is expected)" means one of the ids in the URL is not a UUID, often an empty variable. `details.errors[].field` names which.
+- A JSON body can be up to 5 MB.
 
 ## Money
 
@@ -75,7 +78,7 @@ An amount is always two fields:
 - **To show it, divide by the currency's own unit.** That is 100 for NGN, GHS, USD and GBP, but 1 for currencies without small units. Ask your language's currency library instead of assuming 100.
 - **Do not work out totals yourself.** Offers, fees and rounding are Waysdrop's. Show the figures from the quote.
 - **Prices are in the store's own currency** unless you ask for another. Bags are priced in the currency of the quote: always send back the quote's `currency`.
-- **`order.*` and `payment.*` events are different: their money is in US dollars.** See [Money in events](/storefront/events#money-in-events).
+- **In `order.*` and `payment.*` events, the plain amounts such as `total` are in US dollars.** `charge` beside them is in the shopper's currency. See [Money in events](/storefront/events#money-in-events).
 
 ## Dates and times
 
@@ -132,7 +135,7 @@ Reads and quotes change nothing, so repeat them freely.
 | Stores, branches, products, offers, stock reads, reading an order | 240 a minute |
 | Quote | 120 a minute |
 | Signed-in shopper, return status, reading price offers | 120 a minute |
-| Placing an order, making or answering a price offer | 60 a minute |
+| Placing an order, listing your orders, signing a shopper out, making or answering a price offer | 60 a minute |
 | Setting stock, sending products, sending and checking codes, quoting and booking a return | 30 a minute |
 
 These count requests **from one IP address**, for each route. They are shown in the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers.
@@ -145,10 +148,10 @@ Three more limits count **across all your servers** and have their own codes:
 | `PROMO_RATE_LIMITED` | 60 different discount codes in 10 minutes for one API key |
 | `LOGIN_RATE_LIMITED` | [Sign-in codes](/storefront/sign-in#limits-on-codes) |
 
-**When you get a `429`:** wait the number of seconds in `Retry-After`, then try again. If the header is missing, wait 1 second, then 2, 4, 8, with a little randomness, so all your servers do not retry at the same moment.
+**When you get a `429`:** wait the number of seconds in `Retry-After`, then try again. The [limits with their own code](/storefront/errors#limits-and-quota) send no such header: wait as long as the table there says, or 1 second, then 2, 4, 8, with a little randomness, so all your servers do not retry at the same moment.
 
-Your plan also has a quota for a longer period. Past it, you get `429` with `details.quota` (`limit`, `remaining`, `resetAt`).
+Your plan also has a quota for a longer period. Past it, you get `429 QUOTA_EXCEEDED` with `details.quota` (`limit`, `remaining`, `resetAt`).
 
-**Billing.** Placing an order and booking a return are metered as API usage, once for each success. Other Storefront calls are not billed, but they count toward the quota. `402` means your wallet cannot pay for API usage: top it up in the dashboard.
+**Billing.** Placing an order and booking a return are metered as API usage, once for each success. Other Storefront calls are not billed, but they count toward the quota. `402 API_BILLING_UNPAID` means your wallet cannot pay for API usage: top it up in the dashboard.
 
 **Sizes:** 500 rows for each stock push, 100 products for each sync, 20 items and 5 codes for each bag, 50 `ids` in a product filter.

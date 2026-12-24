@@ -214,7 +214,7 @@ The shopper token lets you act for that person at your store. It works only toge
 
 - **Keep it on your server**, in the shopper's session. Give the browser only your own session cookie.
 - **Never** put it in a URL, a log or another shopper's session.
-- **It ends 30 minutes after its last use, and at the latest 2 hours after sign-in** (`sessionEndsAt`). The token itself never changes. After that, every call with it is `401 SHOPPER_TOKEN_INVALID`: sign the shopper in again. Keep their bag, so that they lose nothing.
+- **It ends 30 minutes after its last use, and at the latest 2 hours after sign-in** (`sessionEndsAt`). The token itself never changes. After that, every call with it is `401 SHOPPER_TOKEN_INVALID`, even a quote or an order read, which also work without a token. Sign the shopper in again, or leave the header out. Keep their bag, so that they lose nothing.
 - **It works for one store and one API key.** After you rotate or change the key, shoppers sign in again.
 
 Send it in the `X-Shopper-Token` header.
@@ -294,7 +294,7 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/me" \
 
 | Field | Meaning |
 | --- | --- |
-| `orderId`<br />UUID | Save it: there is no list of all your store's orders. |
+| `orderId`<br />UUID | Save it with your own records. Your server can also [list every order placed through your keys](/storefront/payment#list-your-orders). |
 | `orderNumber`<br />text | The number to show people. |
 | `branchId`<br />UUID | The store or branch that sells it. |
 | `branchName`<br />text or null | The store's or branch's name. |
@@ -314,9 +314,13 @@ It includes orders they placed at your store in the Waysdrop app. Orders at othe
 | --- | --- | --- |
 | `400 CONTACT_REQUIRED` | You sent both `phone` and `email`, or neither | Send exactly one |
 | `400 LOGIN_CODE_INVALID` | The code is wrong, too old or already used, or the contact or `loginId` is not the same as before | Let them try again. After 3 wrong guesses the code is dead: send a new one |
-| `403 PASSWORD_LOGIN_REQUIRED` | The account holds money or is a staff account, so a code alone is not enough | Ask them to order in the Waysdrop app |
+| `403 PASSWORD_LOGIN_REQUIRED` | The account holds money, is a staff account or changed its number lately, so a code alone is not enough | Ask them to order in the Waysdrop app |
+| `403 ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE` | Waysdrop does not serve this account | They contact Waysdrop support |
 | `403 STORE_NOT_TRADING` | Your store is suspended or switched off | Contact Waysdrop support |
 | `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait. Do not retry in a loop |
+| `503 SERVICE_BUSY` | We could not check or save the sign-in | Wait `Retry-After` seconds. If the code is then refused, send a new one |
+
+Sending a code can also answer `429` or `503` with [no code](/storefront/errors#errors-without-a-code): wait, then try again.
 
 ## Limits on codes
 

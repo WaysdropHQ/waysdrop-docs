@@ -282,7 +282,8 @@ if (quote.orderable) {
 | `offers[].id`<br />text or null | The offer's id, as in the list of offers. |
 | `offers[].name`<br />text or null | The offer's name. null when it has none. |
 | `offers[].code`<br />text or null | The code the shopper typed. null for an offer that applied by itself. |
-| `offers[].mechanic`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works: the same values as `kind` in the list of offers. |
+| `offers[].kind`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works, as in the list of offers. |
+| `offers[].mechanic`<br />the same values | The same as `kind`, under its first name. |
 | `offers[].saving`<br />money | What it takes off. |
 | `refusedCodes`<br />list of object | Codes you sent that take nothing off, and why. |
 | `refusedCodes[].code`<br />text | The code as you sent it. |
@@ -290,7 +291,8 @@ if (quote.orderable) {
 | `refusedCodes[].reason`<br />text | In plain words. You can show it to the shopper. |
 | `progress`<br />list of object | The next step towards each offer, free delivery included. |
 | `progress[].offerId`<br />text | The offer. |
-| `progress[].mechanic`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works: the same values as `kind` in the list of offers. |
+| `progress[].kind`<br />`DISCOUNT`, `BXGY`, `QTY_TIERS`, `SPEND_TIERS`, `GIFT`, `FREE_DELIVERY` | How it works, as in the list of offers. |
+| `progress[].mechanic`<br />the same values | The same as `kind`, under its first name. |
 | `progress[].text`<br />text | Ready to show to the shopper. |
 | `progress[].moreUnits`<br />whole number or null | How many more to add. null when it counts money. |
 | `progress[].moreAmount`<br />money or null | How much more to spend. null when it counts units. |
@@ -462,6 +464,8 @@ Send up to 5 `codes`. Only offers and codes **your store pays for** work on your
 | `NOT_APPLIED` | Valid, but it changes nothing in this bag. |
 
 New codes can appear: treat one you do not know as a general failure and show its message.
+
+**Leave refused codes out of the order.** An order that sends a code from `refusedCodes` (other than `NOT_APPLIED`) is refused as a whole: `400 PROMO_INVALID`, or `409 PROMO_CONFLICT` when two codes clash. `details.promoCode` names the code.
 
 ## 2. Place the order
 
@@ -653,7 +657,7 @@ try {
 | Field | Meaning |
 | --- | --- |
 | `items`<br />list of object (1 to 20 entries), **required** | The same items as in the quote. |
-| `codes`<br />list of text (0 to 5 entries) | The same codes as in the quote. |
+| `codes`<br />list of text (0 to 5 entries) | The codes of the quote, [without the refused ones](#discount-codes). |
 | `delivery`<br />object, **required** | The same delivery as in the quote. |
 | `expectedTotalMinor`<br />text, **required** | The quote's `expectedTotalMinor`. |
 | `currency`<br />text, **required** | The quote's `currency`. |
@@ -706,7 +710,16 @@ Nothing was placed and nothing was charged, except where the table says otherwis
 | `403 PHONE_REQUIRED` | They signed in with an email | Sign them in with a phone number |
 | `422 ADDRESS_REQUIRED` | A delivery without an address | Ask for the address |
 | `422 POD_UNAVAILABLE` | Pay on delivery is not possible for this bag | Send the order without `payOnDelivery` |
+| `400 PROMO_INVALID`, `409 PROMO_CONFLICT` | A discount code does not work for this bag | Leave it out and quote again |
+| `409 OWN_STORE_PURCHASE` | The shopper owns or works for the store | They cannot buy from it |
+| `422 DELIVERY_UNAVAILABLE`, `STORE_OUT_OF_RANGE` | The store cannot deliver to this address | Ask for another address, or offer pickup |
+| `409 INVALID_DELIVERY_SLOT` | The chosen time ends before the store opens | Let the shopper choose a later time |
+| `422 PICKUP_UNAVAILABLE`, `PICKUP_BRANCH_MISMATCH` | The items cannot be collected there | Offer delivery, or a branch from `details.soldBy` |
+| `422 RETURN_URL_NOT_ALLOWED` | `returnUrl` or `cancelUrl` is not on your list | [Return addresses](#return-addresses) |
+| `422 PAYMENT_UNAVAILABLE` | This order cannot be paid this way. No payment is taken | Change the bag or try later, with a **new** key |
 | `503 PAYMENT_START_FAILED` | **The order was kept**, but its payment page did not open | Send the same request again **with the same key** |
+
+[Every error](/storefront/errors#every-code).
 
 ### Pay on delivery
 

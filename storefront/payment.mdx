@@ -172,7 +172,7 @@ All the fields of an order in a list, and:
 
 | Field | Meaning |
 | --- | --- |
-| `orderId`<br />UUID | Save it. (`GET /api/stores/{storeId}/orders` lists the orders placed through your API keys, newest first; `updatedSince` catches you up after an outage.) |
+| `orderId`<br />UUID | Save it with your own records. Lost one? [List your orders](#list-your-orders). |
 | `orderNumber`<br />text | The number to show people. |
 | `branchId`<br />UUID | The store or branch that sells it. |
 | `branchName`<br />text or null | The store's or branch's name. |
@@ -199,6 +199,59 @@ Use the token when you show an order page to a shopper. Otherwise someone could 
 4. Let [`checkout.paid`](/storefront/events#checkout-events) do the real work (your own emails, your bookkeeping). It arrives even if the shopper closed the page.
 
 **Stock is held for 30 minutes**, until `payBefore`. An order not paid by then is cancelled and its stock goes back on sale. If the shopper wants to try later, start again with a new quote and a new key.
+
+## List your orders
+
+`GET /api/stores/{storeId}/orders` gives the orders of the store and its branches that were placed through **your account's API keys**, newest first. It needs no shopper token and says nothing about the shopper. Orders placed in the Waysdrop app are not in it. It works while the store cannot trade.
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders?limit=20" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+{/* contract: listStorefrontOrders */}
+```json
+{
+    "success": true,
+    "message": "Orders",
+    "data": {
+        "items": [
+            {
+                "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+                "orderNumber": "ORD-100045",
+                "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+                "branchName": "Example Store",
+                "status": "CONFIRMED",
+                "method": "DELIVERY",
+                "placedAt": "2026-12-10T10:00:00.000Z",
+                "total": { "amountMinor": "1550000", "currency": "NGN" },
+                "payment": "PAID",
+                "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+                "paymentReference": "PAY-0001",
+                "updatedAt": "2026-12-10T10:04:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+Each order has the [fields of an order in a list](#read-an-order), and `updatedAt`: the last change to the order, its delivery or its refund. Pages work like [every list](/storefront/basics#lists).
+
+### Catch up after an outage
+
+Events tell you about changes as they happen. If your server or your webhook address was down, ask what changed:
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders?updatedSince=2026-12-10T09:00:00.000Z&limit=50" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+1. Take the time your last complete read **started**, and go back a minute, for clocks that differ.
+2. Read every page: send `cursor=<nextCursor>` with the same `updatedSince`, until `nextCursor` is `null`.
+3. An order can come twice. Replace what you saved, keyed on `orderId`.
+4. For the items or the delivery state, [read the order](#read-an-order).
+5. Save the time this read started, for next time.
 
 ## What `payment` means
 

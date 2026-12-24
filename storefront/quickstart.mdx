@@ -11,7 +11,7 @@ You need three things on staging:
 
 1. **A store with at least one product on sale.** Create the store in the Waysdrop app connected to staging, or ask your Waysdrop contact to set one up for you. A store that is suspended or switched off answers `403 STORE_NOT_TRADING`.
 2. **An API key.** Sign in to the [staging dashboard](https://staging-api-dashboard.waysdrop.com) with **the same account that owns the store**, open **API keys** and create a key. You get a pair: a **secret key** (`wsp_staging_…`) and a **public key** (`wsp_pub_staging_…`). The Storefront API uses only the secret key. Copy it now: it is shown once.
-3. **Your website's address on the key.** On the same key, add your website's address under **Allowed browser origins (public key)**, for example `https://shop.example`. Waysdrop sends a shopper back only to an address listed there. The dashboard says an empty list allows any origin. That is true for calls with the public key, but **not here**: with an empty list, every order is refused with `422 RETURN_URL_NOT_ALLOWED`.
+3. **Your website's address on the key.** On the same key, add your website's address under **Allowed browser origins (public key)**, for example `https://shop.example`. Waysdrop sends a shopper back only to an address listed there. Do not leave the list empty: every order would be refused with `422 RETURN_URL_NOT_ALLOWED`. (An empty list allows any website only for calls made with the public key.)
 
 Keep the secret key on your server, in an environment variable:
 
@@ -22,52 +22,9 @@ export WAYSDROP_API="https://staging-api.waysdrop.com"
 
 ## 1. Make your first call
 
-<CodeGroup>
-
-```bash cURL
+```bash
 curl "$WAYSDROP_API/api/stores" -H "api-key: $WAYSDROP_SECRET_KEY"
 ```
-
-```typescript Node.js
-const { items } = await sf.catalogue.listStores();
-for (const store of items) console.log(store.id, store.name, store.currency);
-```
-
-```python Python
-for store in sf.catalogue.list_stores()["items"]:
-    print(store["id"], store["name"], store["currency"])
-```
-
-```go Go
-stores, err := sf.Catalogue.ListStores(nil)
-if err != nil {
-    return err
-}
-for _, store := range stores.Items {
-    fmt.Println(store.ID, store.Name, store.Currency)
-}
-```
-
-```php PHP
-foreach ($sf->catalogue->listStores()['items'] as $store) {
-    echo $store['id'], ' ', $store['name'], ' ', $store['currency'], PHP_EOL;
-}
-```
-
-```rust Rust
-for store in sf.catalogue().list_stores(Default::default()).await?.items {
-    println!("{} {:?} {}", store.id, store.name, store.currency);
-}
-```
-
-```dart Dart
-final stores = await sf.catalogue.listStores();
-for (final store in stores.items) {
-  print('${store.id} ${store.name} ${store.currency}');
-}
-```
-
-</CodeGroup>
 
 You get your stores. This is the shape of every list in this API:
 
@@ -118,11 +75,12 @@ export WAYSDROP_STORE_ID="0193b2f4-0000-7000-8000-00000000b001"
 ```
 
 - **An empty `items`?** The key belongs to an account that owns no store. Create the key while signed in as the store's owner.
-- **`403` "Secret API keys cannot be used in client-side applications (browsers)"?** You are calling from a web page, or from Node.js with its built-in `fetch`. See [the fix](/storefront/errors#secret-key-refused-as-a-browser).
+- **`403 SECRET_KEY_IN_BROWSER`?** You are calling from a web page, or from Node.js with its built-in `fetch`. See [the fix](/storefront/errors#secret-key-refused-as-a-browser).
+- **`401`?** `details.code` and `details.nextStep` say what is wrong with the key. [All key errors](/storefront/errors#your-api-key).
 
-## Set up an SDK
+### With an SDK
 
-Skip this if you use cURL or your own HTTP client.
+Skip this if you use cURL or your own HTTP client. The steps after it use cURL.
 
 <CodeGroup>
 
@@ -218,6 +176,51 @@ final storeId = Platform.environment['WAYSDROP_STORE_ID']!;
 
 The SDK picks staging or live from the key, so there is no address to configure. The other examples on these pages start from these lines.
 
+The first call, with an SDK:
+
+<CodeGroup>
+
+```typescript Node.js
+const { items } = await sf.catalogue.listStores();
+for (const store of items) console.log(store.id, store.name, store.currency);
+```
+
+```python Python
+for store in sf.catalogue.list_stores()["items"]:
+    print(store["id"], store["name"], store["currency"])
+```
+
+```go Go
+stores, err := sf.Catalogue.ListStores(nil)
+if err != nil {
+    return err
+}
+for _, store := range stores.Items {
+    fmt.Println(store.ID, store.Name, store.Currency)
+}
+```
+
+```php PHP
+foreach ($sf->catalogue->listStores()['items'] as $store) {
+    echo $store['id'], ' ', $store['name'], ' ', $store['currency'], PHP_EOL;
+}
+```
+
+```rust Rust
+for store in sf.catalogue().list_stores(Default::default()).await?.items {
+    println!("{} {:?} {}", store.id, store.name, store.currency);
+}
+```
+
+```dart Dart
+final stores = await sf.catalogue.listStores();
+for (final store in stores.items) {
+  print('${store.id} ${store.name} ${store.currency}');
+}
+```
+
+</CodeGroup>
+
 <Note>
 **Node.js:** pass `node-fetch` as shown, for now. Node's built-in `fetch` adds a header that makes Waysdrop mistake your server for a browser, and the call is refused with `403`. [Why](/storefront/errors#secret-key-refused-as-a-browser).
 </Note>
@@ -229,16 +232,38 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/products?limit=1" \
   -H "api-key: $WAYSDROP_SECRET_KEY"
 ```
 
-From the answer, copy `variants[0].id`. If it is `null`, the product has no variants: use the product's own `id` as `productId` in the next steps instead of `variantId`.
+From the answer, copy `data.items[0].variants[0].id`. If it is `null`, the product has no variants: use the product's own `id`, and write `productId` instead of `variantId` in the next steps.
+
+```bash
+export VARIANT_ID="0193b2f4-0000-7000-8000-00000000e301"
+```
 
 ## 3. Sign a shopper in
 
-Use your own phone number, with its country code.
+A shopper proves who they are with a one-time code. Use a real phone number, with its country code, that:
+
+- is **not** the store owner's or a team member's (nobody can buy from their own store: `409 OWN_STORE_PURCHASE`), and
+- does not belong to a Waysdrop account that holds money (`403 PASSWORD_LOGIN_REQUIRED`).
+
+Ask for a code:
 
 ```bash
 curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/login-code" \
   -H "api-key: $WAYSDROP_SECRET_KEY" -H "Content-Type: application/json" \
   -d '{ "phone": "+2348000000000" }'
+```
+
+{/* contract: sendStorefrontShopperCode */}
+```json
+{
+    "success": true,
+    "message": "Code sent",
+    "data": {
+        "loginId": "0193b2f4-0000-7000-8000-00000000a101",
+        "channel": "sms",
+        "expiresInSeconds": 600
+    }
+}
 ```
 
 On staging the code is always `000000`. Send it back with the `loginId` you just got:
@@ -249,39 +274,55 @@ curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/verify" \
   -d '{ "phone": "+2348000000000", "loginId": "0193b2f4-0000-7000-8000-00000000a101", "code": "000000" }'
 ```
 
-Keep the `shopperToken` from the answer. It ends 30 minutes after its last use, and at the latest 2 hours after sign-in:
+{/* contract: verifyStorefrontShopper */}
+```json
+{
+    "success": true,
+    "message": "Signed in",
+    "data": {
+        "shopperToken": "<shopper token>",
+        "expiresAt": "2026-12-10T10:30:00.000Z",
+        "sessionEndsAt": "2026-12-10T12:00:00.000Z",
+        "canOrder": true
+    }
+}
+```
+
+Keep the `shopperToken`. It ends 30 minutes after its last use, and at the latest 2 hours after sign-in:
 
 ```bash
 export SHOPPER_TOKEN="…"
 ```
 
-Use a different account from the store's owner: nobody can buy from their own store.
-
 ## 4. Quote the bag
+
+A quote prices the bag and changes nothing. Put a real street address, near your store, in place of the example.
 
 ```bash
 curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/quote" \
   -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "items": [{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 1 }],
+    "items": [{ "variantId": "'"$VARIANT_ID"'", "quantity": 1 }],
     "delivery": { "method": "DELIVERY", "address": { "address": "1 Example Road, Ikeja, Lagos" }, "speed": "STANDARD" }
   }'
 ```
 
-Check that `orderable` is `true`, then copy `expectedTotalMinor` and `currency`.
+Check that `data.orderable` is `true`, then copy `data.expectedTotalMinor` and `data.currency`. If it is `false`, [`issues` says why](/storefront/orders#when-orderable-is-false). `400` "Unregistered location" means we could not find the address.
 
 ## 5. Place the order
 
-Send the same bag, plus the total you showed the shopper:
+Send the same bag, plus the total you showed the shopper. The `Idempotency-Key` names this one order, so that a retry cannot make a second one:
 
 ```bash
+export ORDER_KEY="$(uuidgen)"
+
 curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders" \
   -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN" \
-  -H "Idempotency-Key: quickstart-order-1" \
+  -H "Idempotency-Key: $ORDER_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "items": [{ "variantId": "0193b2f4-0000-7000-8000-00000000e301", "quantity": 1 }],
+    "items": [{ "variantId": "'"$VARIANT_ID"'", "quantity": 1 }],
     "delivery": { "method": "DELIVERY", "address": { "address": "1 Example Road, Ikeja, Lagos" }, "speed": "STANDARD" },
     "expectedTotalMinor": "1550000",
     "currency": "NGN",
@@ -290,10 +331,19 @@ curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders" \
   }'
 ```
 
-Open `paymentUrl` in a browser and pay with the payment provider's test card. Then read the order:
+`returnUrl` and `cancelUrl` must be on the website address you added to your key, so put your own in place of `https://shop.example`. [The full answer](/storefront/orders#2-place-the-order) has, among other fields:
+
+- `data.paymentUrl`: open it in a browser and pay with the payment provider's test card. Your return page does not have to exist yet.
+- `data.orders[0].orderId`: the order to read.
+
+If a call answers `402 API_BILLING_UNPAID`, your wallet cannot pay for API usage: [add test money](/get-started/api-keys#funding-your-wallet).
+
+Then read the order:
 
 ```bash
-curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders/0193b2f4-0000-7000-8000-00000000e001" \
+export ORDER_ID="0193b2f4-0000-7000-8000-00000000e001"
+
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders/$ORDER_ID" \
   -H "api-key: $WAYSDROP_SECRET_KEY"
 ```
 
