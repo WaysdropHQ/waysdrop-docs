@@ -28,11 +28,15 @@ Useful headers on every answer:
 
 | Header | Meaning |
 | --- | --- |
-| `X-Correlation-Id` | The id of this one call. Log it, and send it to support. You may send your own |
+| `X-Correlation-Id` | The id of this one call, also `correlationId` in errors. Log it, and send it to support. [You may send your own](#your-own-request-id) |
 | `Waysdrop-Mode` | `test` or `live`, so you cannot mix them up |
 | `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | Your limit closest to running out. See [limits](/courier/limits) |
 
 Every job, request and event also has `livemode`: `false` for practice.
+
+## Your own request id
+
+Send `X-Correlation-Id` to use your own id, so your logs and ours match. It must be 8 to 64 characters: letters, digits, `_` or `-`. Spaces around it are cut. If it is missing or does not fit, `X-Request-Id` is used when it fits the same rule. Otherwise we make a new one. Either way the id comes back in the `X-Correlation-Id` header of every answer.
 
 ## Errors
 

@@ -25,7 +25,7 @@ curl -X POST https://api.waysdrop.com/api/courier/practice/jobs \
 | `price_offer` | The customer pays only after you accept, so accept answers `PENDING_PAYMENT` |
 | `return` | Nobody can take the drop-off: arrive, [report that it failed](/courier/problems), then take the goods back |
 
-You can make 50 a day. Practice jobs are deleted after 7 days.
+You can make 50 a day. Practice jobs, the riders and vehicles you add, test events and what your test keys did are kept for 7 days. There are also [limits for test keys](/courier/limits#practice).
 
 ## The practice part
 
@@ -65,13 +65,21 @@ curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7
 | `sender_confirms_pickup` | The sender confirms the rider's code | After the rider arrived at the pickup |
 | `receiver_pays` | The receiver pays. No webhook comes: read the job, `collect.status` is `PAID` | In a `pay_on_delivery` job, once the goods are collected |
 | `customer_pays` | The customer pays, and the job is yours (`job.assigned`) | In a `price_offer` job you accepted, while that rider has no other running job |
-| `customer_misses_payment` | The customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again. The second time the job is cancelled (`job.request_closed`) | While the customer is paying |
+| `customer_misses_payment` | The customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again. The second time the job is cancelled (`job.request_closed`). If no other rider of yours can take it, reading it answers `JOB_NOT_FOUND`, and `job.request_closed` comes when the request ends: wait, or play `request_expires` or `another_courier_accepts` | While the customer is paying |
 | `customer_changes_address` | A drop-off moves | On a job you have, for a drop-off the rider has not arrived at yet |
 | `customer_cancels` | The customer cancels. On a request you get `job.request_closed`, on your job `job.cancelled` | On a request, or on your job until the goods are collected |
 | `another_courier_accepts` | Someone else takes the request | While it is a request and nobody is paying |
 | `request_expires` | Nobody answered in time | While it is a request and nobody is paying |
 
-An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`: read the job and pick another. Once a request is gone (taken, run out, declined or cancelled), it answers `JOB_NOT_FOUND`.
+An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`: read the job and pick another. Once a request is gone (taken, run out, declined or cancelled), it answers `JOB_NOT_FOUND`. The one exception is in the `customer_misses_payment` row.
+
+## Riders in practice
+
+You start with two invented riders, who have vehicles and always have a position.
+
+A rider you [invite](/courier/riders-and-vehicles#invite-a-rider) is `PENDING` with `id` `null`. Read or withdraw the invitation by its `invitationId`. About 5 seconds later they accept by themselves: you get `rider.updated`, and they have an `id`. Inviting the same person again replaces the first invitation.
+
+Before an invited rider is asked for new jobs, give them a vehicle and [send a position](/courier/positions). Assigning them a job needs a position too.
 
 ## See the events
 
@@ -101,7 +109,7 @@ The last 100 events of your practice jobs, riders and vehicles, newest first: ex
 Build for these from the other pages:
 
 - `RIDER_IS_OWNER` (the owner is not a practice rider) and `TOO_MANY_UNPAID`.
-- A waiting invitation. A rider you invite in practice is on the team at once, so you see no declined or ended invitation.
+- A declined invitation, or one that runs out after 7 days.
 - `job.unassigned`, jobs through a sorting centre, and handovers.
 - Paid trips to a failed pickup: practice always shows `tripPayReview` as waiting for a check.
 - Real vehicle type ids. Practice has its own, so **never hard-code an id**: read `GET /api/courier/vehicle-types`.

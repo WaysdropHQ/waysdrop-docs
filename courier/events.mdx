@@ -15,7 +15,7 @@ Every event has the same shape:
 | `type` | The event's name, below |
 | `apiVersion` | The shape of the body: `2026-11-25` |
 | `createdAt` | When it happened |
-| `livemode` | `true` for real jobs, `false` for practice |
+| `livemode` | `true` for real jobs, `false` for practice. On [`ping`](#ping) it follows the address |
 | `account.id` | The account the address belongs to |
 | `sequence` | Goes up for one job, rider or vehicle |
 | `data.object` | What changed, as it is after the change |
@@ -33,6 +33,7 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
 | [`job.completed`](#job-completed) | It is over | Close it in your system |
 | [`rider.updated`](#rider-updated) | A rider or invitation changed | Read the rider |
 | [`vehicle.updated`](#vehicle-updated) | A vehicle changed | Read the vehicle |
+| [`ping`](#ping) | A test the owner sent | Answer 2xx |
 
 ## Job requested
 
@@ -175,13 +176,22 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
 
 ## Job changed
 
-**`job.changed`**. Also when a package is collected, when a failed stop ends the wait, and when staff decide about the pay of a failed pickup. **One collection sends several**, for the status and for the stops, in no promised order. Read the job after each.
+**`job.changed`**. Also when a package is collected, when a failed stop ends the wait, and when staff decide about the pay of a failed pickup. Read the job after each.
+
+**A collection sends several.** After the sender confirms, you get, in this order:
+
+1. `changes` `STOPS`, `status` `PACKAGE_ASSIGNED`
+2. `changes` `STOPS`, `status` `PACKAGE_ASSIGNED`
+3. `changes` `STATUS`, `status` `PACKAGE_COLLECTED`
+4. `changes` `STATUS`, `status` `IN_TRANSIT`
+
+Use `sequence` to put them in order if they arrive mixed up.
 
 | `data.object` field | Meaning |
 | --- | --- |
 | `status` | Where the job is now. `ASSIGNING`: still a request. A final state comes here only with `TRIP_PAY_REVIEW` |
 | `riderId` | The rider with the job. `null` for a request, or while it rests at a sorting centre |
-| `changes` | `STATUS`, `STOPS`, `PAY`, `EXPIRES_AT`, `PAYMENT_MISSED` (the customer did not pay, so the request is open again; if `expiresAt` is `null`, none of your riders can take it now, so don't wait for another event), `TRIP_PAY_REVIEW` |
+| `changes` | `STATUS`, `STOPS`, `PAY`, `EXPIRES_AT`, `PAYMENT_MISSED` (the customer did not pay, so the request is open again; if `expiresAt` is `null`, none of your riders can take it now, and [`job.request_closed`](#job-request-closed) follows when the request ends), `TRIP_PAY_REVIEW` |
 | `expiresAt` | For a request: answer before this. `null` for a job |
 | `stops` | Each stop: `id`, `kind`, `position` (`null` when skipped or cancelled), `status` |
 
@@ -196,7 +206,7 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
     "account": {
         "id": "0193b2f4-0000-7000-8000-0000000acc02"
     },
-    "sequence": 5,
+    "sequence": 7,
     "data": {
         "object": {
             "object": "job",
@@ -204,7 +214,7 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
             "status": "IN_TRANSIT",
             "riderId": "0193b2f4-0000-7000-8000-00000000a101",
             "changes": [
-                "STOPS"
+                "STATUS"
             ],
             "expiresAt": null,
             "stops": [
@@ -385,6 +395,39 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
 }
 ```
 
+## Ping
+
+**`ping`**. A test. The company's owner sends it from the courier website, to check that your address works. Nothing happened to any job. Check the signature as for any event, and answer with any 2xx.
+
+`livemode` follows the address: `true` for a live address, `false` for a test one.
+
+| `data.object` field | Meaning |
+| --- | --- |
+| `id` | The id of your webhook address |
+| `message` | A sentence to show a person |
+
+{/* contract: webhook ping */}
+```json
+{
+    "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d10",
+    "type": "ping",
+    "apiVersion": "2026-11-25",
+    "createdAt": "2026-12-24T09:00:00.000Z",
+    "livemode": false,
+    "account": {
+        "id": "0193b2f4-0000-7000-8000-0000000acc02"
+    },
+    "sequence": 10,
+    "data": {
+        "object": {
+            "object": "ping",
+            "id": "0193b2f4-0000-7000-8000-00000000e001",
+            "message": "Test event from Waysdrop. Your endpoint is set up correctly."
+        }
+    }
+}
+```
+
 ## In practice mode
 
-Practice events are the same, with `livemode: false`. To make them come, [play the other side](/courier/practice#events).
+Practice events have the same fields and come in the same order, with `livemode: false`. To make them come, [play the other side](/courier/practice#events). Practice never sends `job.unassigned`. Events are kept for 7 days.

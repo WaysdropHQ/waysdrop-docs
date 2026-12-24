@@ -59,8 +59,8 @@ An id that is not yours answers `404`, the same as one that does not exist.
 
 | Status | Code | Cause | What to do |
 | --- | --- | --- | --- |
-| 429 | `RATE_LIMITED` | Too many calls, more than 5 files uploading at once (`uploads_at_once`), or the day's 50 new vehicles used, plate and VIN changes included (`new_vehicles_per_day`). `details.limit` names it | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
-| 503 | `SERVICE_BUSY` | We cannot take changes for a moment. Reading still works. Nothing was done | Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key` |
+| 429 | `RATE_LIMITED` | Too many calls, more than 5 files uploading at once (`uploads_at_once`), or the day's 50 new vehicles used, plate and VIN changes included (`new_vehicles_per_day`). With a test key, also a [practice limit](/courier/limits#practice). `details.limit` names it | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
+| 503 | `SERVICE_BUSY` | We cannot take this change right now, for example too many practice changes at once. Reading still works. Nothing was done | Wait `Retry-After` seconds, then send the same request again, with the same `Idempotency-Key` if the call takes one ([positions](/courier/positions) do not) |
 | 500 | `INTERNAL_ERROR` | Something broke on our side | Retry with the same `Idempotency-Key`, more slowly each time. If it stays, send us the `correlationId` |
 
 ## Requests and jobs
@@ -87,7 +87,7 @@ An id that is not yours answers `404`, the same as one that does not exist.
 | 400 | `STOPS_INVALID_INPUT` | A value cannot be used here, such as a code on a stop that needs none, or an old `location.capturedAt` | Fix the field in `details.field` |
 | 422 | `CODE_INVALID` | The code is missing or wrong | Ask the receiver again. `details.attemptsLeft` tries are left |
 | 423 | `CODE_LOCKED` | Too many wrong codes | Wait `details.retryAfterSeconds`, then ask for their newest code |
-| 503 | `CODE_UNAVAILABLE` | The receiver had no working code, so a new one was just sent | Ask the receiver for the new code |
+| 409 | `CODE_UNAVAILABLE` | The receiver had no working code, so a new one was just sent | Ask the receiver for the new code and send it. Don't send the same code again |
 | 409 | `COLLECTION_CONFIRM_REQUIRED` | A pickup is finished by the sender confirming the rider's code, not by this call | Show the code, or send `photoFallback` if nobody can confirm |
 | 409 | `QR_NOT_COLLECTABLE` | There is no pickup code to show now | See `details.reason`: `NOT_ARRIVED` (arrive first), `NOT_READY` (wait, or a sorting route), `ALREADY_COLLECTED` or `FINISHED` (read the job), `NO_PROOF_NEEDED` (complete the stop) |
 | 409 | `POD_UNPAID` | The receiver has not paid yet | Ask them to pay with their own link, and try again when `collect.status` is `PAID` |

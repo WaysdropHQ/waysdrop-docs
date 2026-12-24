@@ -18,6 +18,7 @@ description: "How many calls you can make, the headers that tell you, and what t
 | Webhook addresses | 4 for test and 16 for live |
 | Job details | 2,000 a day ([see below](#job-details)) |
 | Practice jobs | 50 a day |
+| Other [practice limits](#practice) | With a test key only |
 
 Every call with a good key counts, also a failed one and a repeat. Test and live are counted apart.
 
@@ -59,6 +60,19 @@ Each call also has its own limit, per key, a minute. Where it says "per rider", 
 | `POST /api/courier/stops/{stopId}/fail` | 20 per rider |
 | `POST /api/courier/riders` | 20 |
 
+## Practice
+
+With a test key these also apply. `GET /api/courier/me` does not list the first four.
+
+| `details.limit` | How many |
+| --- | --- |
+| `practice_changes_per_day` | 10,000 changes a day with a test key, positions calls included |
+| `practice_images_per_day` | 200 images a day |
+| `practice_riders` | 20 riders at a time, the two invented ones included |
+| `practice_vehicles` | 20 vehicles at a time, the two invented ones included |
+
+For the last two, don't wait out `Retry-After`: it can be days. Remove a rider or a vehicle. Each one you added is deleted after 7 days.
+
 ## The headers
 
 | Header | Meaning |
@@ -69,11 +83,11 @@ Each call also has its own limit, per key, a minute. Where it says "per rider", 
 
 ## At the limit
 
-A `429` `RATE_LIMITED` names the limit in `details.limit` and has a `Retry-After` header. Wait that many seconds, double the wait on each further `429`, and add a random part of a second so your servers do not all retry together. Then send the same request with the same `Idempotency-Key`.
+A `429` `RATE_LIMITED` names the limit in `details.limit` and has a `Retry-After` header. Wait that many seconds, double the wait on each further `429`, and add a random part of a second so your servers do not all retry together. Then send the same request again, with the same `Idempotency-Key` if the call takes one.
 
 With `uploads_at_once`, let one upload finish before you start the next; the wait is about a second.
 
-If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works.
+If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works. Too many practice changes of your company at once answer the same.
 
 ## Job details
 

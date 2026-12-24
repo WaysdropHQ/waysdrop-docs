@@ -99,7 +99,7 @@ Some requests have `customerPaysAfterAccept: true`. Accepting them agrees the pr
 | Then | You get | What to do |
 | --- | --- | --- |
 | They pay | `job.assigned` | The job is yours. Send the rider |
-| They do not | `job.changed` with `PAYMENT_MISSED` | The request opens again. The rider who accepted **can't** accept it again, not even at a higher price. Another rider of yours can, while `GET /api/courier/jobs/{jobId}` lists them in `offers`. If the event's `expiresAt` is `null`, none can: don't wait for another event |
+| They do not | `job.changed` with `PAYMENT_MISSED` | The request opens again. The rider who accepted **can't** accept it again, not even at a higher price. Another rider of yours can, while `GET /api/courier/jobs/{jobId}` lists them in `offers`. If the event's `expiresAt` is `null`, none can: the job is no longer readable, and `job.request_closed` follows when the request ends |
 | They do not, a second time | `job.request_closed` | The job is cancelled |
 
 While one of yours waits, the request shows `waitingForPayment` (`riderId`, `payBy`). `payBy` can move a little later. If `GET /api/courier/jobs/{jobId}` answers `JOB_NOT_FOUND`, none of your riders can take it any more.
@@ -140,6 +140,8 @@ curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-
 
 A rider who declined is not asked again unless the price goes up. Declining twice is fine. If one of the riders never had an offer, nobody is declined and you get `OFFER_NOT_FOUND`.
 
+**Accepting ends that rider's other requests.** A request that only they could take closes, and you get `job.request_closed`. One that another of your riders can take stays, without them: you get no event, so read the list again.
+
 ## Give it to another rider
 
 `accept` already chose the first rider. To change your mind, **before anything is collected** (`status: PACKAGE_ASSIGNED`, `actions` has `ASSIGN`):
@@ -154,4 +156,4 @@ curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-
 
 `expectedRiderId` is who has it now (the job's `riderId`). If that changed, nothing moves and you get `JOB_RIDER_CHANGED`; `details.riderId` names who has it, when known.
 
-The new rider must be free and able to take the job. The old rider's pickup code stops working at once, the customer is told who comes, and your pay stays the same. After collection, riders hand a job over in the app.
+The new rider must be free and able to take the job, with a position from the last 24 hours. Without one you get `RIDER_NOT_ELIGIBLE` with `details.reason` `NO_LOCATION` or `LOCATION_STALE`. The old rider's pickup code stops working at once, the customer is told who comes, and your pay stays the same. After collection, riders hand a job over in the app.

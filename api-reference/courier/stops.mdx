@@ -377,7 +377,7 @@ Next: `job.nextStopId`. Null means the job is over.
 |---|---|---|---|
 | `CODE_INVALID` | 422 | The code is missing or wrong. | Ask the receiver again. `details.attemptsLeft` tries are left (null when no code was sent). |
 | `CODE_LOCKED` | 423 | Too many wrong codes for this stop. | Wait `details.retryAfterSeconds` seconds, then ask the receiver for their newest code. |
-| `CODE_UNAVAILABLE` | 503 | The receiver had no working code, so a new one was just sent. | Ask the receiver for the new code and send it. |
+| `CODE_UNAVAILABLE` | 409 | The receiver had no working code, so a new one was just sent. | Ask the receiver for the new code and send it. Don't send the same code again. |
 | `COLLECTION_CONFIRM_REQUIRED` | 409 | This pickup is finished by the sender confirming the rider's code, not by this call. | Show the code from `getPickupCode`, or send `photoFallback` if nobody can confirm. |
 | `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
 | `POD_UNPAID` | 409 | The receiver has not paid yet. | Ask them to pay with their own link. Try again when `collect.status` is `PAID`. |

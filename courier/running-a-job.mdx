@@ -251,7 +251,7 @@ A photo, signature or name **never replaces the code**. Finishing a finished sto
 - `CODE_INVALID`: ask again. `details.attemptsLeft` says how many tries remain.
 - After **5** wrong codes the stop is locked for a while (`CODE_LOCKED`, wait `details.retryAfterSeconds`) and the receiver gets a **new** code. Ask for the newest one.
 - Your company can send 20 wrong codes a day through the API. After that its riders use the app until the next day.
-- `CODE_UNAVAILABLE`: a new code was just sent to the receiver. Ask them for it.
+- `CODE_UNAVAILABLE` (409): a new code was just sent to the receiver. Ask them for it and send that one. Don't send the same code again.
 
 ## Pay on delivery
 
