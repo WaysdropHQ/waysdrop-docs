@@ -1542,7 +1542,7 @@ Switch on `details.code`.
 | `404`  | `DELIVERY_NOT_FOUND`         | Not one of your deliveries                                                                                                                                |
 | `409`  | `COLLECTION_NOT_READY`       | No courier has the delivery yet. The link is sent automatically once one does                                                                              |
 | `409`  | `COLLECTION_LINK_NOT_NEEDED` | Nothing to send. `details.reason` is `FINISHED` (pickup done or closed), `NO_LINK_USED` (no code is needed, or it is confirmed in the app) or `NO_CONTACT` |
-| `429`  | `COLLECTION_LINK_LIMIT`      | Too soon or too many today. `details.retryAfterSec` says how long to wait                                                                                  |
+| `429`  | `COLLECTION_LINK_LIMIT`      | Too soon or too many today. Wait `details.retryAfterSeconds` (also in `Retry-After`)                                                                       |
 
 ---
 
