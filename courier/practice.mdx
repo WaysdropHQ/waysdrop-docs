@@ -3,7 +3,7 @@ title: "Practice mode"
 description: "Run every scenario alone with a test key: made-up jobs, two invented riders, and events you control"
 ---
 
-With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. Both riders are asked for each job, and a request stays open for 30 minutes. The same calls work as for real jobs, so the only change at go-live is the key.
+With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. Both riders are asked for each job, and so are riders you added, [once they are ready](#riders-in-practice). A request stays open for 30 minutes. The same calls work as for real jobs, so the only change at go-live is the key.
 
 A live key gets `403` `TEST_KEY_REQUIRED` on the practice calls.
 
@@ -79,7 +79,7 @@ You start with two invented riders, who have vehicles and always have a position
 
 A rider you [invite](/courier/riders-and-vehicles#invite-a-rider) is `PENDING` with `id` `null`. Read or withdraw the invitation by its `invitationId`. About 5 seconds later they accept by themselves: you get `rider.updated`, and they have an `id`. Inviting the same person again replaces the first invitation.
 
-Before an invited rider is asked for new jobs, give them a vehicle and [send a position](/courier/positions). Assigning them a job needs a position too.
+An invited rider is asked for the jobs you make after you give them a **motorcycle** (every practice job asks for one) and [send a position](/courier/positions). At most five riders are asked for a job. Assigning them a job needs a position too.
 
 ## See the events
 
