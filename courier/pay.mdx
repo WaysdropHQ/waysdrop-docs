@@ -22,11 +22,11 @@ Finishing a job pays the company the same way it does in the Waysdrop app. **No 
 
 ## When pay is checked first
 
-Only the **failed pickup** can wait. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before paying it. See [pay for a failed pickup](/courier/problems#pay-for-a-failed-pickup).
+Only a **failed pickup or drop-off** can wait. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before paying it. The rest of the job is paid as usual. See [pay for a failed stop](/courier/problems#pay-for-a-failed-stop).
 
 | Field | Meaning |
 | --- | --- |
-| `tripPay` | What the trip to a failed pickup earned, after commission. `null` while staff check it, when they reject it, or when there is none |
+| `tripPay` | What the trip to a failed stop earned, after commission. For a drop-off it is the way there and back, and it is set only when staff checked it: otherwise that pay is part of the job's `pay`. `null` while staff check it, when they reject it, or when there is none |
 | `tripPayReview` | `status` (`UNDER_REVIEW`, `APPROVED` or `REJECTED`) and `amount`. `null`: no check |
 
 ## Jobs the customer pays after you accept

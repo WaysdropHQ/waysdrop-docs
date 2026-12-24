@@ -297,8 +297,8 @@ One stop of a job.
 | `arrivedAt` | string (date-time) or null | Yes | When the rider arrived. Null until then. |
 | `completedAt` | string (date-time) or null | Yes | When it was finished. Null until then. |
 | `failedReason` | [StopFailReason](/api-reference/courier/objects#stopfailreason) or null | Yes | Why it failed. Null unless it failed, or while `graceEndsAt` runs. |
-| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to this failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it. |
-| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check that pay first. It stays here after the job is over. Null: no check. |
+| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to this failed stop earns, after commission. For a drop-off it is the way there and the way back, and it is set only if staff checked it: else that pay is just part of the job's `pay`. Null when it earns nothing, while staff check it, and when they reject it. |
+| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check that pay first. It stays here after the job is over. Until they approve, the job's `pay` leaves it out. Null: no check. |
 | `graceEndsAt` | string (date-time) or null | Yes | A failure was reported, and counts from this time. Until then the stop can still be completed. Null: none reported. |
 
 ## MoneyWire
@@ -533,8 +533,8 @@ What the action did.
 | `job` | [JobProgress](/api-reference/courier/objects#jobprogress) | Yes | The job as it is now. Go on with `nextStopId`. |
 | `returnStopIds` | array of string (uuid) | Yes | Returns to the sender that a failed drop-off added. Else empty. |
 | `skippedStopIds` | array of string (uuid) | Yes | Drop-offs a failed pickup made pointless. Else empty. |
-| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to a failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it. |
-| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check the trip pay of a failed pickup before paying it. Null: no check. |
+| `tripPay` | [MoneyWire](/api-reference/courier/objects#moneywire) or null | Yes | What the trip to a failed stop earns, after commission. For a drop-off, set only if staff checked it. Null when it earns nothing, while staff check it, and when they reject it. |
+| `tripPayReview` | [TripPayReview](/api-reference/courier/objects#trippayreview) or null | Yes | Set when Waysdrop staff check the trip pay of a failed pickup or drop-off before paying it. A drop-off is checked when only your server said the rider was there. Null: no check. |
 
 ## StopCustomer
 
@@ -617,7 +617,7 @@ All packages together.
 
 ## TripPayReview
 
-The check of the pay for a failed pickup.
+The check of the pay for a failed pickup or drop-off.
 
 | Field | Type | Always there | Description |
 | --- | --- | --- | --- |
@@ -629,7 +629,7 @@ The check of the pay for a failed pickup.
 Where the check of the trip pay is.
 
 - `UNDER_REVIEW`: staff are checking it; nothing is paid yet. Next: `APPROVED` or `REJECTED`. Do: nothing, wait for `job.changed`
-- `APPROVED`: final. It was paid to your company
+- `APPROVED`: final. It is paid to your company: at once, or, for a drop-off approved while the job still runs, with the job's `pay`
 - `REJECTED`: final. It is not paid. Contact support if you have a question
 
 ## Vehicle

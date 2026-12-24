@@ -91,7 +91,7 @@ Several endpoints accept optional currency overrides aligned with consumer APIs:
 
 | Param           | Location     | Purpose                                                                                                                                                                                                          |
 | --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inputCurrency` | Request body | ISO 4217 currency of numeric **input** fields (`value`, `totalValue`, …). When omitted, the key owner's corridor default applies. Persisted rows store USD catalog `value`/`totalValue` plus FX snapshot fields. |
+| `inputCurrency` | Request body | ISO 4217 currency of a package's `value` or a checkout's `amount`. When omitted, the key owner's corridor default applies. `POST /api/pricing` does not read it: its `totalValue` is in USD. Persisted rows store USD catalog `value`/`totalValue` plus FX snapshot fields. |
 | `currency`      | Query string | ISO 4217 **display-only** override for `*Display` fields on responses. Does not change stored ledger/catalog amounts.                                                                                            |
 
 Example — declare package value in GHS but render list prices in NGN:
@@ -403,8 +403,7 @@ Extends route fields with shipment details:
 | `origin`           | string | Yes            | Address text                                                                        |
 | `destination`      | string | Yes            | Address text                                                                        |
 | `totalWeight`      | number | Yes            | Total weight (kg)                                                                   |
-| `totalValue`       | number | Yes            | Declared value (currency units; use with `inputCurrency` when not corridor default) |
-| `inputCurrency`    | string | No             | ISO 4217 currency of `totalValue` (body write override)                             |
+| `totalValue`       | number | Yes            | Declared value of everything, **in US dollars**. `inputCurrency` is not read here: convert it first with `GET /api/convert` |
 | `currency`         | string | No (query)     | ISO 4217 display override for cost `*Display` fields on the response                |
 | `urgencyType`      | enum   | No             | `PRIORITY`, `STANDARD`, `SCHEDULED`                                                 |
 | `slot`             | string | If `SCHEDULED` | Delivery slot in **origin local time**, e.g. `"10:00 - 13:00"`                      |
@@ -416,7 +415,7 @@ Extends route fields with shipment details:
     "origin": "Ladipo Kuku Street, Ikeja Lagos",
     "destination": "Adewole Estate, Surulere Lagos",
     "totalWeight": 5,
-    "totalValue": 25000,
+    "totalValue": 25,
     "urgencyType": "STANDARD",
     "fleetTypeId": "fleet-uuid-1"
 }
@@ -429,7 +428,7 @@ Extends route fields with shipment details:
     "origin": "Ikeja, Lagos",
     "destination": "Lekki, Lagos",
     "totalWeight": 3,
-    "totalValue": 10000,
+    "totalValue": 10,
     "urgencyType": "SCHEDULED",
     "slot": "10:00 - 13:00"
 }

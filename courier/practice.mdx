@@ -3,7 +3,7 @@ title: "Practice mode"
 description: "Run every scenario alone with a test key: made-up jobs, two invented riders, and events you control"
 ---
 
-With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. Both riders are asked for each job, and a request stays open for 30 minutes. The same calls work as for real jobs, so the only change at go-live is the key.
+With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. Both riders are asked for each job, and so are riders you added, [once they are ready](#riders-in-practice). A request stays open for 30 minutes. The same calls work as for real jobs, so the only change at go-live is the key.
 
 A live key gets `403` `TEST_KEY_REQUIRED` on the practice calls.
 
@@ -79,7 +79,7 @@ You start with two invented riders, who have vehicles and always have a position
 
 A rider you [invite](/courier/riders-and-vehicles#invite-a-rider) is `PENDING` with `id` `null`. Read or withdraw the invitation by its `invitationId`. About 5 seconds later they accept by themselves: you get `rider.updated`, and they have an `id`. Inviting the same person again replaces the first invitation.
 
-Before an invited rider is asked for new jobs, give them a vehicle and [send a position](/courier/positions). Assigning them a job needs a position too.
+An invited rider is asked for the jobs you make after you give them a **motorcycle** (every practice job asks for one) and [send a position](/courier/positions). At most five riders are asked for a job. Assigning them a job needs a position too.
 
 ## See the events
 
@@ -111,7 +111,7 @@ Build for these from the other pages:
 - `RIDER_IS_OWNER` (the owner is not a practice rider) and `TOO_MANY_UNPAID`.
 - A declined invitation, or one that runs out after 7 days.
 - `job.unassigned`, jobs through a sorting centre, and handovers.
-- Paid trips to a failed pickup: practice always shows `tripPayReview` as waiting for a check.
+- Paid trips to a failed pickup or drop-off: practice always shows `tripPayReview` as waiting for a check.
 - Real vehicle type ids. Practice has its own, so **never hard-code an id**: read `GET /api/courier/vehicle-types`.
 - Stored files and places. Photos and positions are checked, then dropped, so a practice photo address shows nothing.
 - Exact timing. An event nobody asked for, such as a request running out, may come a little late, for example with your next call.

@@ -70,16 +70,25 @@ For `RECIPIENT_UNREACHABLE`, and for a pickup where the rider had arrived (excep
 
 The answer to `fail` is a `StopActionResult`: `job` (the job as it is now), `returnStopIds`, `skippedStopIds`, `tripPay` and `tripPayReview`.
 
-### Pay for a failed pickup
+### Pay for a failed stop
 
-The trip can still earn pay. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, **Waysdrop staff check the trip before paying it**. We may also check other trips. While they do, `tripPay` is `null` and `tripPayReview` is:
+The trip can still earn pay: to a failed pickup, and to a failed drop-off and back. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, **Waysdrop staff check the trip before paying it**. We may also check other trips to a pickup. While they do, `tripPay` is `null` and `tripPayReview` is:
 
 {/* contract: TripPayReview */}
 ```json
 { "status": "UNDER_REVIEW", "amount": { "amountMinor": "50000", "currency": "NGN" } }
 ```
 
-You need to do nothing. `job.changed` comes when it is `APPROVED` (paid, `tripPay` filled in) or `REJECTED` (not paid; contact support with questions). This check is not needed when the rider had the Waysdrop app open at the pickup, so riders who keep the app open are paid at once.
+You need to do nothing. `job.changed` comes when it is `APPROVED` (paid, `tripPay` filled in) or `REJECTED` (not paid; contact support with questions). This check is not needed when the rider had the Waysdrop app open at the stop, both on arriving and when it failed.
+
+**A drop-off that waits** still adds its `RETURN` stop at once, so take the goods back as usual.
+
+| Staff decide | Your pay |
+| --- | --- |
+| Not yet | The job's `pay` leaves out the whole trip to that drop-off and back |
+| `APPROVED` while the job runs | Added to the job's `pay` |
+| `APPROVED` after the job is over | Paid on its own |
+| `REJECTED` | Nothing for that drop-off and its way back. The other stops are paid as usual |
 
 ## The job is cancelled
 
