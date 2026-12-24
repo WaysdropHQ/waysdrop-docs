@@ -13,7 +13,9 @@ description: "How many calls you can make, the headers that tell you, and what t
 | Calls with a key we do not accept (wrong, revoked or expired) | 30 in 10 minutes from one address |
 | Positions | 3,000 a minute, 1 to 100 in one call |
 | Invitations | 20 a day |
-| New vehicles | 50 a day |
+| New vehicles | 50 a day. A new plate or VIN on a vehicle you have counts too; the same one sent again does not |
+| Files uploading at once | 5 for your company (proofs and vehicle photos) |
+| Webhook addresses | 4 for test and 16 for live |
 | Job details | 2,000 a day ([see below](#job-details)) |
 | Practice jobs | 50 a day |
 
@@ -68,6 +70,8 @@ Each call also has its own limit, per key, a minute. Where it says "per rider", 
 ## At the limit
 
 A `429` `RATE_LIMITED` names the limit in `details.limit` and has a `Retry-After` header. Wait that many seconds, double the wait on each further `429`, and add a random part of a second so your servers do not all retry together. Then send the same request with the same `Idempotency-Key`.
+
+With `uploads_at_once`, let one upload finish before you start the next; the wait is about a second.
 
 If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works.
 

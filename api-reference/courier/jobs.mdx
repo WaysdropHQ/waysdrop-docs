@@ -56,7 +56,7 @@ Any call can also give the errors in [Errors](/courier/errors).
 | --- | --- | --- | --- |
 | `riderId` | string (uuid) | No | Only for this rider. Left out: all your riders. |
 | `limit` | integer | No | How many per page, 1 to 50. Default 20. |
-| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Up to 512 characters. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Anything we did not give answers `INVALID_CURSOR`. Up to 512 characters. |
 
 **Example**
 
@@ -204,7 +204,7 @@ Any call can also give the errors in [Errors](/courier/errors).
 | `state` | `ACTIVE`, `PAST` | No | `ACTIVE`: running jobs. `PAST`: finished and cancelled ones. Default `ACTIVE`. |
 | `riderId` | string (uuid) | No | Only for this rider. Left out: all your riders. |
 | `limit` | integer | No | How many per page, 1 to 50. Default 20. |
-| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Up to 512 characters. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Anything we did not give answers `INVALID_CURSOR`. Up to 512 characters. |
 
 **Example**
 

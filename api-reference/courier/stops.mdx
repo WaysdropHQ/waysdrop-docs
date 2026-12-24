@@ -303,6 +303,7 @@ The image is private, and place data inside the file is removed. Up to 5 unused 
 | Code | Status | Meaning | What to do |
 |---|---|---|---|
 | `PROOF_LIMIT_REACHED` | 409 | This stop already has 5 unused proofs. | Use the ones you have, or wait until they expire. |
+| `RATE_LIMITED` | 429 | Your company already has 5 files uploading. `details.limit` is `uploads_at_once`. | Send at most 5 at a time. Try again after `Retry-After` seconds. |
 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |

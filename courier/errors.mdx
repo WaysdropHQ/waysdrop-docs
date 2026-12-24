@@ -47,8 +47,8 @@ An id that is not yours answers `404`, the same as one that does not exist.
 
 | Status | Code | Cause | What to do |
 | --- | --- | --- | --- |
-| 400 | `VALIDATION_FAILED` | A field is missing, wrong or unknown. Also a body that is not valid JSON | Fix each field in `details.errors` |
-| 400 | `INVALID_CURSOR` | The `cursor` is not one we gave for this list | Start again without a cursor |
+| 400 | `VALIDATION_FAILED` | A field is missing, wrong or unknown. Also a body that is not valid JSON, or is nested more than 32 levels deep | Fix each field in `details.errors` |
+| 400 | `INVALID_CURSOR` | The `cursor` is not one we gave for this list, however it is broken | Start again without a cursor |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | A write without an `Idempotency-Key` | Add it, with a new value for each action |
 | 400 | `IDEMPOTENCY_KEY_INVALID` | Wrong format | 1 to 255 letters, digits, `_`, `.`, `:` or `-`. A UUID is best |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different request | Use a new key for a new action |
@@ -59,7 +59,7 @@ An id that is not yours answers `404`, the same as one that does not exist.
 
 | Status | Code | Cause | What to do |
 | --- | --- | --- | --- |
-| 429 | `RATE_LIMITED` | Too many calls. `details.limit` names the limit | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
+| 429 | `RATE_LIMITED` | Too many calls, more than 5 files uploading at once (`uploads_at_once`), or the day's 50 new vehicles used, plate and VIN changes included (`new_vehicles_per_day`). `details.limit` names it | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
 | 503 | `SERVICE_BUSY` | We cannot take changes for a moment. Reading still works. Nothing was done | Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key` |
 | 500 | `INTERNAL_ERROR` | Something broke on our side | Retry with the same `Idempotency-Key`, more slowly each time. If it stays, send us the `correlationId` |
 
