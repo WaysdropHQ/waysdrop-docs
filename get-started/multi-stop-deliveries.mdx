@@ -181,7 +181,7 @@ The answer (shortened):
 
 ## 3. Book
 
-Send the `quoteId` to pay exactly the quoted price. Every booking needs an **`Idempotency-Key`**: make one per booking (a UUID), store it with your order, and send the same key on every retry. A retry with the same key and body returns the first answer (header `Idempotent-Replayed: true`) and never charges twice. After 24 hours the same key still returns the same delivery, and an unpaid hosted checkout still carries its link.
+Send the `quoteId` to pay exactly the quoted price. Every booking needs an **`Idempotency-Key`**: make one per booking (a UUID), store it with your order, and send the same key on every retry. A retry with the same key and body returns the first answer (header `Idempotent-Replayed: true`) and never charges twice. After 24 hours the same key and body still return the same delivery, and an unpaid hosted checkout still carries its link. The same key with a different body is `409 IDEMPOTENCY_KEY_REUSED`, however old the key is: nothing is booked.
 
 <CodeGroup>
 
@@ -345,7 +345,7 @@ Errors on `/api/*` use the [error envelope](/get-started/errors); the machine co
 | `404` | `QUOTE_NOT_FOUND` | Unknown quote, or one made with another key | Quote again with this key |
 | `409` | `QUOTE_CONSUMED` | The quote already made a delivery | Read that delivery, or quote again |
 | `409` | `QUOTE_STALE` | A package or the slot changed after the quote | Quote again |
-| `409` | `IDEMPOTENCY_KEY_REUSED` | The key was used with a different body | Use a new key for a new booking |
+| `409` | `IDEMPOTENCY_KEY_REUSED` | The key was used with a different body; nothing was booked | Send the first body again to retry it, or use a new key for a new booking |
 | `409` | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | The first request with this key is still running | Retry after `Retry-After` with the same key |
 | `409` | `CHECKOUT_LINK_UNAVAILABLE` | A retry after 24 hours of an unpaid `CHECKOUT` whose link was never kept (`details.deliveryId`) | Cancel that delivery and book again with a new key |
 | `410` | `QUOTE_EXPIRED` | The quote is older than 15 minutes | Quote again |

@@ -63,11 +63,11 @@ Routes under `/api/` keep the envelope above; `details.code` carries the code wh
 Writes that create records or move money under `/v2/`, `POST /api/deliveries` and the writes of the [Storefront API](/get-started/storefront) take an `Idempotency-Key` header: 1 to 255 characters of letters, digits and `_ . : -` (a UUID works). Where an endpoint requires it, a missing key is `400 IDEMPOTENCY_KEY_REQUIRED`.
 
 - A key is scoped to your account and API key, and a completed response is replayed for 24 hours. A replay carries `Idempotent-Replayed: true`.
-- Reusing a key with a different request is `409 IDEMPOTENCY_KEY_REUSED`.
+- Reusing a key with a different request is `409 IDEMPOTENCY_KEY_REUSED`, and nothing is done. Send the first request again to retry it, or use a new key for a new one.
 - Retrying while the first request is still running is `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After: 2`. Retry after that delay with the same key.
 - `400 IDEMPOTENCY_KEY_INVALID` means the key is malformed; `409 IDEMPOTENCY_RESPONSE_UNAVAILABLE` means the stored result is no longer available.
 
-`POST /api/request` takes the header too, but it is optional and works differently: a repeat returns the first delivery with no time limit, the body is not compared, and there is no `Idempotent-Replayed` header. See [Safe retries](/api-reference/api#create-idempotency).
+`POST /api/request` takes the header too, but it is optional and works a little differently: a repeat returns the first delivery with no time limit, and there is no `Idempotent-Replayed` header. A used key with a different body is the same `409 IDEMPOTENCY_KEY_REUSED`. See [Safe retries](/api-reference/api#create-idempotency).
 
 ## Pagination
 
