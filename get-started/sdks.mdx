@@ -3,7 +3,7 @@ title: Official SDKs
 description: Waysdrop Partner API client libraries
 ---
 
-Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop). Multi-stop deliveries and the Storefront API need version 2.2.0 or later. [Which version is published for each language](/storefront/going-live#sdk-versions). Coming from 1.x? See [Migrate from V1 to V2](/get-started/migrate-to-v2#10-upgrade-the-sdk).
+Waysdrop provides official SDKs for the Partner API (`/api/*`), outbound webhook verification, and OAuth (Sign in with Waysdrop). Multi-stop deliveries and the Storefront API need version 2.2.0 or later; the Courier API needs 2.5.0. [Which version is published for each language](/storefront/going-live#sdk-versions). Coming from 1.x? See [Migrate from V1 to V2](/get-started/migrate-to-v2#10-upgrade-the-sdk).
 
 | Language             | Package                           | Install                                  |
 | -------------------- | --------------------------------- | ---------------------------------------- |
@@ -51,6 +51,21 @@ import { verifySignature, parseWebhook } from "@waysdrop/sdk/webhooks";
 ```
 
 See [Webhooks](/get-started/webhooks) for the full event catalog.
+
+## Courier API
+
+For [courier companies](/courier/overview), from version 2.5.0. It is a separate client with its own key (`wsc_`), for your server only.
+
+| Language | Import                                                             |
+| -------- | ------------------------------------------------------------------ |
+| Node.js  | `import { CourierClient } from "@waysdrop/sdk/courier"`            |
+| Python   | `from waysdrop.courier import CourierClient`                       |
+| Go       | `github.com/WaysdropHQ/waysdrop-go-sdk/v2/courier`                 |
+| PHP      | `Waysdrop\Courier\CourierClient`                                   |
+| Rust     | `waysdrop::courier::CourierClient`                                 |
+| Dart     | `package:waysdrop/courier.dart`                                    |
+
+Every write gets an idempotency key, the same one on each retry. `constructCourierEvent` checks a webhook and returns its event.
 
 ## OAuth (Sign in with Waysdrop)
 

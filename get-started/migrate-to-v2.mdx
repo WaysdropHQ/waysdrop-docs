@@ -165,14 +165,14 @@ curl -X POST https://api.waysdrop.com/api/deliveries \
   -d '{ "quoteId": "…", "payment": { "method": "WALLET" }, "externalReference": "order-48291" }'
 ```
 
-Rules, the same on every route that takes a key:
+Rules, the same on every route that takes a key, with a few differences on `POST /api/request` (last point):
 
 - Make **one key per user action** (a UUID), store it with your order, and send the same key on every retry. 1 to 255 characters of letters, digits and `_ . : -`, else `400 IDEMPOTENCY_KEY_INVALID`.
 - A key belongs to your account **and the API key** that sent it. Another key is another key space.
 - Same key, same request, finished: you get the first answer back, with `Idempotent-Replayed: true`, for 24 hours. A retry never books or charges twice.
-- Same key, a different request: `409 IDEMPOTENCY_KEY_REUSED`. Same key while the first call still runs: `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After: 2`; retry with the same key.
+- Same key, a different request: `409 IDEMPOTENCY_KEY_REUSED`, and nothing is done. Use a new key for a new delivery. Same key while the first call still runs: `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` with `Retry-After: 2`; retry with the same key.
 - If the first attempt failed, nothing is stored and the same key runs again.
-- On `POST /api/request`, a key makes a retry return the same delivery (and, for an unpaid `CHECKOUT`, the same checkout link) instead of creating a second one. Without one, every call creates. `externalReference` keeps working there as before.
+- `POST /api/request` is different. The key is optional: with one, a retry returns the same delivery (and, for an unpaid `CHECKOUT`, the same checkout link) instead of creating a second one; without one, every call creates. There is no 24-hour limit and no `Idempotent-Replayed` header. A used key with a different body is `409 IDEMPOTENCY_KEY_REUSED` here too. `externalReference` keeps working there as before. [More](/api-reference/api#create-idempotency)
 
 <Note>
 Server release 85 also made the key required on the Waysdrop apps' own money-out routes (withdrawals, WaysPay transfers and paying a pay-on-delivery order from the wallet). Those are not Partner API routes and an API key cannot call them, so there is nothing to change for them.
@@ -392,45 +392,46 @@ None of these changes a route or a field name, but each can change what your cod
 
 ## 10. Upgrade the SDK
 
-SDK **2.2.0** matches API 3.1.0. The changes since 1.x are:
+SDK **2.5.0** matches API 3.1.0. The changes since 1.x are:
 
 - **Package `size` is gone** and `weight { value, unit }` is required on create (2.0.0).
 - **Multi-stop** methods, the `RecipientPhoneRequired` error, typed errors with the API's `code`, `field` and `reason`, and minor-unit money helpers (2.1.0).
 - **Storefront API** as `client.storefront`, with the shopper token passed per call (2.2.0).
+- **v2 webhooks:** `constructWebhookEventV2` checks the `Waysdrop-Signature` header and returns the event (2.3.0). See [Check the signature](/storefront/events#2-check-the-signature).
+- **Safe retries** on the single-delivery create, with an optional idempotency key (2.4.0).
+- **Courier API**, for courier companies, and **price offers** in the Storefront API (2.5.0).
 - **Types match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is `INTER_CITY | INTER_STATE | INTER_REGION | INTER_COUNTRY | INTER_CONTINENT`; `DeliveryStatus` has the 13 values; the list answer holds the summary items (`engine`, `stopCount`) rather than full details. Re-compile and fix what the compiler finds.
-- **Webhook helpers are legacy only.** `verifySignature` and `parseWebhook` check `x-waysdrop-signature` against your API key. No SDK verifies the v2 `Waysdrop-Signature` header yet: use the code in [Webhooks](/get-started/webhooks#verify-the-signature) for v2 endpoints.
+- **`verifySignature` and `parseWebhook` are for legacy webhooks only.** They check `x-waysdrop-signature` against your API key. For v2 endpoints use `constructWebhookEventV2`.
 
 <Note>
-SDK 2.2.0 is on npm, PyPI, crates.io and the Go module proxy. PHP: install from the GitHub tag until it is on Packagist. Flutter: coming to pub.dev.
+SDK 2.5.0 is on npm, PyPI, crates.io, pub.dev, Packagist and the Go module proxy.
 </Note>
 
 <CodeGroup>
 
 ```bash Node.js
-npm install @waysdrop/sdk@^2.2.0
+npm install @waysdrop/sdk@^2.5.0
 ```
 
 ```bash Python
-pip install "waysdrop>=2.2.0"
+pip install "waysdrop>=2.5.0"
 ```
 
 ```bash Go
 # The module path changed: it now ends in /v2.
-go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.2.0
+go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.5.0
 ```
 
 ```bash PHP
-# Not on Packagist yet: install from the v2.2.0 tag of the GitHub repository
-composer require waysdrop/sdk:^2.2
+composer require waysdrop/sdk:^2.5
 ```
 
 ```bash Rust
-cargo add waysdrop@2.2
+cargo add waysdrop@2.5
 ```
 
 ```bash Dart
-# Coming to pub.dev; 2.1.0 is the latest there for now
-dart pub add waysdrop:^2.2.0
+dart pub add waysdrop:^2.5.0
 ```
 
 </CodeGroup>
@@ -498,7 +499,7 @@ Language notes:
 - **Go:** the module is `github.com/WaysdropHQ/waysdrop-go-sdk/v2`, not `github.com/waysdrop/waysdrop-go`. Change every import, and `.../v2/oauth` too.
 - **Rust:** `WaysdropError` has a new `InvalidInput(String)` variant, so an exhaustive `match` must handle it. `DeliveryDetail` has a required `engine` field.
 - **Python:** `typing_extensions>=4.7.0` is installed on Python below 3.11. The async client has the multi-stop calls and `storefront`; the other calls are on the sync client.
-- **Node.js, Python, Go, PHP, Rust, Dart:** every multi-stop booking and storefront write needs its idempotency key, and the SDK checks it **before** any request is sent.
+- **Node.js, Python, Go, PHP, Rust, Dart:** every multi-stop booking and storefront write needs its idempotency key, and the SDK checks it **before** any request is sent. From SDK 2.4.0 the single-delivery create (`POST /api/request`) takes an optional one.
 
 More: [Official SDKs](/get-started/sdks), and the [multi-stop](/get-started/multi-stop-deliveries) and [Storefront](/get-started/storefront) guides.
 
