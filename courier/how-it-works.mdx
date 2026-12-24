@@ -57,7 +57,7 @@ A job moves through these states. `status` is on every request, job and write an
 | --- | --- | --- | --- |
 | `ASSIGNING` | Looking for a courier. Only on a request | `PACKAGE_ASSIGNED`, or it goes away | [Accept or decline](/courier/requests) before the offer's `expiresAt` |
 | `PACKAGE_ASSIGNED` | Your rider has it. Nothing collected yet | `PACKAGE_COLLECTED`, `CANCELLED` | Go to the pickup. The only state in which you can change the rider |
-| `PACKAGE_COLLECTED` | Your rider has the goods | `IN_TRANSIT`, or a final state | Go to the next stop |
+| `PACKAGE_COLLECTED` | Your rider has the goods. It moves to `IN_TRANSIT` at once when a drop-off is next | `IN_TRANSIT`, or a final state | Go to the next stop |
 | `IN_TRANSIT` | On the way to, at, or between drop-offs | A final state | Run the stop in `nextStopId` |
 | `DELIVERED` | Everything was delivered | Final | Nothing |
 | `PARTIALLY_DELIVERED` | Some drop-offs were delivered, others were not | Final | Nothing |

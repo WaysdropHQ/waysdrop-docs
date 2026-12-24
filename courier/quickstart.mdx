@@ -9,7 +9,7 @@ In this page you make a test key, check it, and run one practice job from start 
 
 ## 1. Make a test key
 
-On the courier website, the company's owner opens **API** and presses **Create test key**. No approval is needed.
+On the courier website, the company's owner opens **API** and presses **Create a test key**, gives it a name and presses **Create key**. No approval is needed, and every permission is already ticked.
 
 The key starts with `wsc_test_` and is shown **once**. Copy it into an environment variable, so it never lands in your code:
 
@@ -99,7 +99,7 @@ export JOB_ID="the jobId you got"
 
 ## 4. See the request
 
-A request is a job your riders may take. It is also how you find out which rider can take it.
+A request is a job your riders may take. It is also how you find out which rider can take it. A practice request stays open for 30 minutes; after that, make a new job.
 
 ```bash
 curl https://api.waysdrop.com/api/courier/jobs/requests \
@@ -129,8 +129,15 @@ curl https://api.waysdrop.com/api/courier/jobs/requests \
                     {
                         "riderId": "0193b2f4-0000-7000-8000-00000000a101",
                         "riderName": "Tunde Example",
-                        "expiresAt": "2026-12-24T09:05:00.000Z",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
                         "distanceToPickupKm": 3,
+                        "nextJob": false
+                    },
+                    {
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a102",
+                        "riderName": "Amina Example",
+                        "expiresAt": "2026-12-24T09:30:00.000Z",
+                        "distanceToPickupKm": 5,
                         "nextJob": false
                     }
                 ],
@@ -162,7 +169,7 @@ curl https://api.waysdrop.com/api/courier/jobs/requests \
 }
 ```
 
-`pay` is what your company gets: `"150000"` NGN is 1,500.00 naira. Pick a `riderId` from `offers`:
+`pay` is what your company gets: `"150000"` NGN is 1,500.00 naira. A test key has two invented riders, so `offers` holds two. Find the item whose `id` is your job's, and pick a `riderId` from its `offers`:
 
 ```bash
 export RIDER_ID="the offers[0].riderId you got"
@@ -178,7 +185,9 @@ curl -X POST "https://api.waysdrop.com/api/courier/jobs/$JOB_ID/accept" \
   -d "{\"riderId\": \"$RIDER_ID\"}"
 ```
 
-The job is now your rider's, and the pickup is already `EN_ROUTE`.
+The answer has `status: ASSIGNED`: the job is your rider's, and the pickup is already `EN_ROUTE`.
+
+`OFFER_NOT_FOUND` with `details.reason` `COURIER_BUSY` means this rider still has an earlier practice job. Use the other rider.
 
 ## 6. Read the job
 
@@ -205,6 +214,8 @@ curl -X POST "https://api.waysdrop.com/api/courier/stops/$PICKUP_ID/arrive" \
   -d "{\"riderId\": \"$RIDER_ID\", \"location\": {\"lat\": 6.6018, \"lon\": 3.3515, \"accuracyM\": 12}}"
 ```
 
+The answer shows the pickup `ARRIVED`, with the actions `GET_PICKUP_CODE`, `COMPLETE` and `FAIL`. Don't call `complete` here: at a pickup it is only for [when the sender can't confirm](/courier/running-a-job#when-nobody-can-confirm).
+
 ## 8. Show the pickup code
 
 At a pickup the **rider shows** a code, and the person handing over confirms it on their side.
@@ -224,11 +235,30 @@ curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/$JOB_ID/events"
   -d '{"event": "sender_confirms_pickup"}'
 ```
 
-The answer shows the pickup `COMPLETED` and the next stop `EN_ROUTE`.
+The job is now `IN_TRANSIT`: the pickup is done and the rider is on the way to the drop-off.
+
+{/* contract: playPracticeEvent */}
+```json
+{
+    "success": true,
+    "message": "Done",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "IN_TRANSIT",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "actions": [],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "stops": [
+            { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "status": "COMPLETED", "actions": [] },
+            { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "status": "EN_ROUTE", "actions": ["ARRIVE"] }
+        ]
+    }
+}
+```
 
 ## 9. Arrive at the drop-off
 
-Read the job again (step 6): `practice.standHere` is now the drop-off. Save the new `nextStopId` as `DROPOFF_ID`. In this step and the next, replace `lat` and `lon` with the new `practice.standHere`, then:
+Read the job again (step 6): `practice.standHere` is now the drop-off, and `nextStopId` is its id. The `lat` and `lon` below are already the drop-off of the `simple` job.
 
 ```bash
 export DROPOFF_ID="the nextStopId you got"

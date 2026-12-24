@@ -142,7 +142,7 @@ Next: at a pickup, `getPickupCode`. At a drop-off, `completeStop`.
 | `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -384,7 +384,7 @@ Next: `job.nextStopId`. Null means the job is over.
 | `PROOF_NOT_FOUND` | 404 | A proof is unknown, used, older than 24 hours, or for another stop or rider. | Upload it again with `uploadProof`. |
 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -491,7 +491,7 @@ You see it in this answer when the pickup fails at once, and always on the stop 
 | `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |

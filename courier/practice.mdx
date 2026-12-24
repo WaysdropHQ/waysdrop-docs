@@ -3,7 +3,7 @@ title: "Practice mode"
 description: "Run every scenario alone with a test key: made-up jobs, two invented riders, and events you control"
 ---
 
-With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. The same calls work as for real jobs, so the only change at go-live is the key.
+With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. Both riders are asked for each job, and a request stays open for 30 minutes. The same calls work as for real jobs, so the only change at go-live is the key.
 
 A live key gets `403` `TEST_KEY_REQUIRED` on the practice calls.
 
@@ -23,7 +23,7 @@ curl -X POST https://api.waysdrop.com/api/courier/practice/jobs \
 | `three_drops` | One pickup, three drop-offs |
 | `pay_on_delivery` | The receiver pays before you hand over |
 | `price_offer` | The customer pays only after you accept, so accept answers `PENDING_PAYMENT` |
-| `return` | The drop-off fails and the goods go back |
+| `return` | Nobody can take the drop-off: arrive, [report that it failed](/courier/problems), then take the goods back |
 
 You can make 50 a day. Practice jobs are deleted after 7 days.
 
@@ -43,7 +43,12 @@ Every practice request and job has a `practice` object:
 | `dropoffCode` | The `code` that finishes a drop-off or return |
 | `wrongCode` | A code that gets `CODE_INVALID`; five times `CODE_LOCKED` (for 60 seconds) |
 
-Waits are seconds in practice (the 5 minutes before failing, the last wait), and minutes in real life.
+Two waits are short in practice:
+
+- A drop-off can fail 5 seconds after arriving (5 minutes in real life).
+- The last wait is 10 seconds (10 minutes in real life).
+
+The others are as in real life: a locked code (60 seconds) and the customer's time to pay (20 minutes).
 
 ## Events
 
@@ -58,15 +63,15 @@ curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7
 | `event` | Who does what | When it fits |
 | --- | --- | --- |
 | `sender_confirms_pickup` | The sender confirms the rider's code | After the rider arrived at the pickup |
-| `receiver_pays` | The receiver pays | In a `pay_on_delivery` job, once the goods are collected |
-| `customer_pays` | The customer pays | In a `price_offer` job you accepted |
-| `customer_misses_payment` | The customer does not pay in time. The request opens again, but the rider who accepted can't accept it again; the second time the job is cancelled | Same |
-| `customer_changes_address` | A drop-off moves | While the job runs |
-| `customer_cancels` | The customer cancels (you get `job.cancelled`) | While the job runs |
-| `another_courier_accepts` | Someone else takes the request | While it is a request |
-| `request_expires` | Nobody answered in time | While it is a request |
+| `receiver_pays` | The receiver pays. No webhook comes: read the job, `collect.status` is `PAID` | In a `pay_on_delivery` job, once the goods are collected |
+| `customer_pays` | The customer pays, and the job is yours (`job.assigned`) | In a `price_offer` job you accepted, while that rider has no other running job |
+| `customer_misses_payment` | The customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again. The second time the job is cancelled (`job.request_closed`) | While the customer is paying |
+| `customer_changes_address` | A drop-off moves | On a job you have, for a drop-off the rider has not arrived at yet |
+| `customer_cancels` | The customer cancels. On a request you get `job.request_closed`, on your job `job.cancelled` | On a request, or on your job until the goods are collected |
+| `another_courier_accepts` | Someone else takes the request | While it is a request and nobody is paying |
+| `request_expires` | Nobody answered in time | While it is a request and nobody is paying |
 
-An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`: read the job and pick another.
+An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`: read the job and pick another. Once a request is gone (taken, run out, declined or cancelled), it answers `JOB_NOT_FOUND`.
 
 ## See the events
 
@@ -75,7 +80,7 @@ curl https://api.waysdrop.com/api/courier/practice/events \
   -H "api-key: $WAYSDROP_COURIER_KEY"
 ```
 
-The last 100 events of your practice jobs, newest first: exactly what a test [webhook address](/courier/webhooks) gets.
+The last 100 events of your practice jobs, riders and vehicles, newest first: exactly what a test [webhook address](/courier/webhooks) gets.
 
 ## Make things go wrong
 
@@ -83,8 +88,22 @@ The last 100 events of your practice jobs, newest first: exactly what a test [we
 | --- | --- |
 | `TOO_FAR_FROM_STOP` | Arrive with `practice.standTooFar` |
 | `CODE_INVALID`, then `CODE_LOCKED` | Complete with `practice.wrongCode`, five times |
-| `OFFER_NOT_FOUND` | Play `another_courier_accepts`, then accept |
+| `ALREADY_ASSIGNED` | Play `another_courier_accepts`, then accept |
+| `OFFER_NOT_FOUND` | Play `request_expires`, then accept |
 | `PENDING_PAYMENT`, then the request opening again | A `price_offer` job: accept, then play `customer_misses_payment`, and use another rider from `offers` |
-| A return | A `return` scenario: arrive, then fail the drop-off |
-| `job.cancelled` | Play `customer_cancels` |
-| `POD_UNPAID` | A `pay_on_delivery` job: complete before playing `receiver_pays` |
+| A return | A `return` scenario: collect, arrive, then fail the drop-off. With `RECIPIENT_UNREACHABLE` it fails after the last wait; with another reason, call 5 seconds after arriving |
+| `job.cancelled` | Accept, then play `customer_cancels` before the pickup is done |
+| `job.request_closed` | Play `customer_cancels` on a request |
+| `POD_UNPAID` | A `pay_on_delivery` job: collect the goods, then complete the drop-off before playing `receiver_pays` |
+
+## What practice can't show
+
+Build for these from the other pages:
+
+- `RIDER_IS_OWNER` (the owner is not a practice rider) and `TOO_MANY_UNPAID`.
+- A waiting invitation. A rider you invite in practice is on the team at once, so you see no declined or ended invitation.
+- `job.unassigned`, jobs through a sorting centre, and handovers.
+- Paid trips to a failed pickup: practice always shows `tripPayReview` as waiting for a check.
+- Real vehicle type ids. Practice has its own, so **never hard-code an id**: read `GET /api/courier/vehicle-types`.
+- Stored files and places. Photos and positions are checked, then dropped, so a practice photo address shows nothing.
+- Exact timing. An event nobody asked for, such as a request running out, may come a little late, for example with your next call.

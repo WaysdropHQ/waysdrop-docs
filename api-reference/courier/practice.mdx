@@ -144,7 +144,7 @@ curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7
     "message": "Done",
     "data": {
         "jobId": "0193b2f4-0000-7000-8000-00000000d001",
-        "status": "PACKAGE_COLLECTED",
+        "status": "IN_TRANSIT",
         "riderId": "0193b2f4-0000-7000-8000-00000000a101",
         "actions": [],
         "nextStopId": "0193b2f4-0000-7000-8000-00000000c002",
@@ -176,7 +176,7 @@ curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7
 | --- | --- | --- |
 | `jobs:read` | 60 a minute per key | a test key |
 
-The same bodies a webhook address gets, so you can learn them before you have one.
+The same bodies a webhook address gets, so you can learn them before you have one. They cover practice jobs, riders and vehicles of the last 7 days.
 
 **Permission:** `jobs:read`.
 

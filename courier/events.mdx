@@ -175,13 +175,13 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
 
 ## Job changed
 
-**`job.changed`**. Also when a package is collected, when a failed stop ends the wait, and when staff decide about the pay of a failed pickup. **One collection can send two:** first the status, then the stops. Read the job after each.
+**`job.changed`**. Also when a package is collected, when a failed stop ends the wait, and when staff decide about the pay of a failed pickup. **One collection sends several**, for the status and for the stops, in no promised order. Read the job after each.
 
 | `data.object` field | Meaning |
 | --- | --- |
 | `status` | Where the job is now. `ASSIGNING`: still a request. A final state comes here only with `TRIP_PAY_REVIEW` |
 | `riderId` | The rider with the job. `null` for a request, or while it rests at a sorting centre |
-| `changes` | `STATUS`, `STOPS`, `PAY`, `EXPIRES_AT`, `PAYMENT_MISSED` (the customer did not pay, so the request is open again), `TRIP_PAY_REVIEW` |
+| `changes` | `STATUS`, `STOPS`, `PAY`, `EXPIRES_AT`, `PAYMENT_MISSED` (the customer did not pay, so the request is open again; if `expiresAt` is `null`, none of your riders can take it now, so don't wait for another event), `TRIP_PAY_REVIEW` |
 | `expiresAt` | For a request: answer before this. `null` for a job |
 | `stops` | Each stop: `id`, `kind`, `position` (`null` when skipped or cancelled), `status` |
 
@@ -201,7 +201,7 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
         "object": {
             "object": "job",
             "id": "0193b2f4-0000-7000-8000-00000000d001",
-            "status": "PACKAGE_COLLECTED",
+            "status": "IN_TRANSIT",
             "riderId": "0193b2f4-0000-7000-8000-00000000a101",
             "changes": [
                 "STOPS"
@@ -229,7 +229,7 @@ In `job.*` events, `data.object.id` **is the job's id**. Events carry ids, state
 
 ## Job cancelled
 
-**`job.cancelled`**. The customer or Waysdrop cancelled, or a failed pickup left nothing to deliver.
+**`job.cancelled`**. A job of yours was cancelled by the customer or Waysdrop, or a failed pickup left nothing to deliver. A request that is cancelled sends `job.request_closed`.
 
 | `data.object` field | Meaning |
 | --- | --- |
