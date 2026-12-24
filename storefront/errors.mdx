@@ -6,7 +6,7 @@ description: "Every Storefront error with its cause and fix, and the mistakes pe
 Every error says what went wrong. Read it in this order:
 
 1. **`details.code`** is the stable name of the problem. Switch on it, never on `message`: the words can change.
-2. **The fields beside it** say more: `errors` (which fields are wrong), `nextStep` (what to do, on refused keys and limits), `retryAfterSeconds`, `item`, `field` and others.
+2. **The fields beside it** say more: `errors` (which fields are wrong), `nextStep` (what to do, for your logs rather than the shopper: on refused keys, every `429`, `SERVICE_BUSY`, `MAINTENANCE` and some other errors), `retryAfterSeconds`, `item`, `field` and others.
 3. **`correlationId`** names this one request. It is also in the `X-Correlation-Id` header. Log it, and send it to support when you ask for help.
 
 A wrong or missing key looks like this:
@@ -76,7 +76,7 @@ A field that is wrong looks like this. `errors` lists every problem, so you can 
 | `429` | Yes, after waiting. See [limits](#limits-and-quota) |
 | `500`, `502`, `503`, `504`, or no answer at all | Yes, a little later each time. On a write, with the **same** `Idempotency-Key` |
 | `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` | Yes, after `Retry-After` seconds, with the same key |
-| `400`, `401`, `402`, `403`, `404`, `413`, `415`, `422`, other `409` | No. Something must change first |
+| `400`, `401`, `402`, `403`, `404`, `410`, `413`, `415`, `422`, other `409` | No. Something must change first |
 
 ## Secret key refused as a browser
 
@@ -129,7 +129,7 @@ These can come from any route. `details.nextStep` says what to do, in words you 
 | Status | Code | Cause | Fix |
 | --- | --- | --- | --- |
 | 400 | `VALIDATION_FAILED` | A field, query value or id is wrong, missing or unknown. `details.errors` lists each one | Correct the fields. "should not exist" means a field name we do not know, often a typing mistake |
-| 400 | `VALIDATION_FAILED`, `errors: []` | No single field is wrong. `message` says what is: broken JSON, a body that is not an object, a phone number that is not real, an email domain that takes no mail, or an address we cannot find (`Unregistered location`) | Read `message` |
+| 400 | `VALIDATION_FAILED`, `errors: []` | No single field is wrong. `message` says what is: broken JSON, a body that is not an object, a phone number that is not real, or an email domain that takes no mail | Read `message` |
 | 400 | `VALIDATION_FAILED` | `Validation failed (uuid is expected)`: an id in the URL is not a UUID, often an empty variable. `details.errors[].field` names it, such as `storeId` | Check the URL you built |
 | 413 | `PAYLOAD_TOO_LARGE` | The body is over the limit: 5 MB for JSON, 2 MB for a form | Send less, for example fewer products in one sync |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | A character set or `Content-Encoding` we do not take | Send UTF-8, uncompressed or with gzip, deflate or br |
@@ -138,26 +138,27 @@ The API key is checked **after** the body is read, so a broken body is reported 
 
 ## Limits and quota
 
-Every one is a `429`.
+Every one is a `429`, and carries `details.nextStep`: what to do, in words you can log.
 
 | Code | What you passed | How long to wait |
 | --- | --- | --- |
 | `RATE_LIMITED` | The [requests a minute](/storefront/basics#limits) from your server's IP address (`details.max`) | `Retry-After`, also in `details.retryAfterSeconds` |
 | `QUOTA_EXCEEDED` | Your key's quota. `details.quota` has `limit`, `remaining` and `resetAt` | Until `details.quota.resetAt` |
 | `QUOTE_RATE_LIMITED` | 120 quotes a minute for one key. Quote when the bag changes, not on every key press | `Retry-After`, a minute at most |
-| `PROMO_RATE_LIMITED` | Too many different discount codes. Someone may be guessing codes on your site: limit tries for each shopper | `Retry-After`, ten minutes at most |
-| `LOGIN_RATE_LIMITED` | [Too many sign-in codes or guesses](/storefront/sign-in#limits-on-codes) | `Retry-After` when we know the wait: from minutes to a day |
-| `PRICE_OFFER_LIMIT` | Too many price offers (`details.limit`, [the limits](/storefront/price-offers#why-was-it-refused)) | `Retry-After` when we know the wait |
+| `PROMO_RATE_LIMITED` | Too many different discount codes in 10 minutes, with your key or by one shopper. Someone may be guessing codes on your site: limit tries for each shopper | `Retry-After`, ten minutes at most |
+| `LOGIN_RATE_LIMITED` | [Too many sign-in codes or guesses](/storefront/sign-in#limits-on-codes) | `Retry-After`: from minutes to a day |
+| `PRICE_OFFER_LIMIT` | Too many price offers (`details.limit`, [the limits](/storefront/price-offers#why-was-it-refused)) | `Retry-After`, except `TOO_MANY_LIVE` |
 
-When we know the wait, it is in the `Retry-After` header and in `details.retryAfterSeconds`. Some limits have no fixed wait and send neither: then wait 1 second, then 2, 4, 8, with a little randomness, and do not build on the header alone.
+The wait is in the `Retry-After` header and in `details.retryAfterSeconds`. **One has no wait:** `PRICE_OFFER_LIMIT` with `details.limit: "TOO_MANY_LIVE"`. No time clears it: one of the shopper's open or accepted offers must end first (withdrawn, declined, used or expired). Do not retry it on a timer.
 
 ## When the problem is on our side
 
 | Status | Code | What happened | What to do |
 | --- | --- | --- | --- |
 | 503 | `SERVICE_BUSY` | We could not check your key, send a sign-in code, or check or change a shopper's sign-in | Wait `Retry-After` seconds and try again. Keep your key and the shopper token: neither is wrong. A sign-out that answers this is not done yet. If a sign-in code is then refused, send a new one |
-| 503 | `MAINTENANCE` | Waysdrop is under maintenance, or is read-only for planned work (then only writes are refused) | Wait `Retry-After` seconds, then send the same request again, with the same idempotency key |
+| 503 | `MAINTENANCE` | Waysdrop is under maintenance, or is read-only for planned work (then only writes are refused). Nothing was done | Wait `Retry-After` seconds (300), then send the same request again, with the same idempotency key |
 | 503 | `MAPS_UPSTREAM_UNAVAILABLE` | The address could not be looked up | Try again shortly |
+| 503 | `PRICING_UNAVAILABLE` | There is no price or exchange rate for this bag right now | Try again in a moment |
 
 ## Errors without a code
 
@@ -185,27 +186,39 @@ Only an unexpected failure on our side has no `details.code`: `500`, `502` or `5
 | 401 | `SHOPPER_TOKEN_INVALID` | The sign-in ended: 30 minutes unused, 2 hours after sign-in, signed out, or made with another key or store. Also on a quote or an order read that sends an ended token | Sign the shopper in again |
 | 403 | `PHONE_REQUIRED` | The shopper signed in with an email | Sign in with a phone |
 | 403 | `PASSWORD_LOGIN_REQUIRED` | The account holds money, is a staff account, or changed its number lately | The shopper uses the Waysdrop app |
-| 403 | `ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE` | Waysdrop does not serve this account | The shopper contacts Waysdrop support |
+| 403 | `ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE`, `IDENTITY_BLOCKED` | Waysdrop does not serve this account, phone or email | Another phone or email, or Waysdrop support. Do not send another code |
+| 403 | `ACCOUNT_CLOSED` | The account with this phone or email was closed. `details.restorableUntil` is set while it can still be brought back | Another phone or email, or Waysdrop support |
+| 422 | `PHONE_COUNTRY_UNAVAILABLE` | We can't text codes to this number's country | Offer sign-in by email. Trying again does not help |
 
 ### Quote and order
 
 | Status | Code | Cause | Fix |
 | --- | --- | --- | --- |
 | 422 | `ITEM_REQUIRED` | An item has neither `variantId` nor `productId` (`details.item`) | Send one of them |
+| 400 | `INVALID_OPTIONS` | The variant or the add-ons are not right for the product, or a product with variants was sent without one | Read the product again |
 | 422 | `DELIVERY_OPTIONS_INVALID` | Fields that do not fit the `method`, such as an address on a pickup | See [Delivery](/storefront/orders#delivery) |
 | 422 | `ADDRESS_REQUIRED` | A delivery order without an address | Ask for it |
 | 422 | `ADDRESS_PIN_MISMATCH` | The map pin is far from the written address | Let the shopper check the pin |
+| 422 | `ADDRESS_NOT_FOUND` | We could not find the address in an area we serve | Let the shopper check it, or use another one |
+| 422 | `ADDRESS_OUT_OF_SERVICE_AREA` | We do not serve the country of the address, or the shopper's own country when there is no address (`details.countryCode`) | Trying again does not help |
 | 422 | `PICKUP_BRANCH_MISMATCH` | That branch does not sell the item | Use a branch from `details.soldBy` |
-| 422 | `PICKUP_UNAVAILABLE` | The items cannot be collected | Offer delivery |
+| 422 | `PICKUP_UNAVAILABLE` | This store's orders cannot be collected | Use `DELIVERY` |
 | 422 | `DELIVERY_UNAVAILABLE`, `STORE_OUT_OF_RANGE` | A store cannot deliver to this address, or it is past the distance the store delivers to | Ask for another address, or offer pickup |
-| 409 | `INVALID_DELIVERY_SLOT` | The chosen time ends before the store opens | Let the shopper choose a later time |
+| 400, 409 | `INVALID_DELIVERY_SLOT` | `400`: the `date` or `slot` is missing, unknown, past or less than an hour away. `409` on an order: it ends before the store opens | Let the shopper choose another time |
+| 422 | `CHECKOUT_STORE_LIMIT` | The items are sold by more than 10 branches (`details.max`) | Split them into separate orders |
 | 422 | `RETURN_URL_NOT_ALLOWED` | `returnUrl` or `cancelUrl` (`details.field`) is not https, or its origin is not allowed | [Return addresses](/storefront/orders#return-addresses) |
 | 409 | `OWN_STORE_PURCHASE` | The shopper owns or works for the store | Use another account |
-| 400 | `PROMO_INVALID` | A code in `codes` does not work for this bag (`details.promoCode`, `details.reasonCode`, `details.reason`) | Remove it and quote again |
+| 400, 409 | `PROMO_INVALID` | A code in `codes` does not work for this bag (`details.promoCode`, `details.reasonCode`), or its free gift has run out. `409` when it stopped working while the order was placed | Remove it and quote again |
 | 409 | `PROMO_CONFLICT` | Two codes cannot be used together | Keep one of them |
 | 409 | `TOTAL_CHANGED` | The price moved since the quote | Quote again and ask the shopper |
-| 409 | `INSUFFICIENT_STOCK` | Sold out since the quote | Quote again |
-| 409 | `PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | It stopped selling | Quote again |
+| 409 | `INSUFFICIENT_STOCK` | Not enough left. `details.stores` names the short items | Quote again |
+| 409 | `PRODUCT_UNAVAILABLE` | The item, or this variant, is not on sale or has no price | Quote again without it |
+| 409 | `STORE_UNAVAILABLE` | The seller takes no orders now | Quote again later |
+| 409 | `FLASH_LIMIT_REACHED` | More of a flash deal item than one shopper may buy | Lower the quantity |
+| 409 | `FLASH_SOLD_OUT`, `FLASH_ENDED` | A flash deal in the bag has just sold out or ended | Quote again |
+| 410 | `CHECKOUT_SESSION_EXPIRED` | A failed order was retried more than 2 hours after its first try | Quote again and use a **new** key |
+| 503 | `PRICING_UNAVAILABLE` | No price or exchange rate right now | Try again in a moment |
+| 503 | `MAPS_UPSTREAM_UNAVAILABLE` | The address could not be looked up | Try again |
 | 409, 422 | `POD_UNAVAILABLE` | Pay on delivery is not possible | Order without `payOnDelivery` |
 | 422 | `PAYMENT_UNAVAILABLE` | This order cannot be paid this way, for example the total is under the smallest payment. No payment is taken | Change the bag or try later, with a **new** key |
 | 503 | `PAYMENT_START_FAILED` | The order was kept, the payment page did not open | Same request, **same key** |
@@ -216,11 +229,18 @@ Only an unexpected failure on our side has no `details.code`: `500`, `502` or `5
 | Status | Code | Cause | Fix |
 | --- | --- | --- | --- |
 | 404 | `ORDER_NOT_FOUND` | Not this shopper's order. Without a token: not placed with your account's keys | Check the token and the id |
-| 409 | `RETURN_NOT_ELIGIBLE` and the other return codes | | See [Returns](/storefront/returns#errors) |
+| 409 | `RETURN_NOT_ELIGIBLE` | It cannot go back (`details.reason`) | [Returns](/storefront/returns#errors) |
+| 400 | `STOPS_INVALID_INPUT` | An item is not on the order, or more units than were bought (`details.field`) | Use the items of the return check |
+| 404, 410 | `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED` | The return quote is unknown or older than 15 minutes | Quote again |
+| 409 | `RETURN_TERMS_CHANGED` | The reason or the terms changed since the quote | Quote again |
+| 409 | `RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper must book this return | Send them to the Waysdrop app |
+| 402 | `INSUFFICIENT_FUNDS` | Your store wallet cannot pay for the return | Top it up, then book again |
+| 422 | `ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA`, `ROUTE_UNREACHABLE`, `PACKAGE_TOO_HEAVY_FOR_TYPE`, `PRICING_UNAVAILABLE` | The way back cannot be priced | The store arranges the return itself. With `details.reason: "FX_UNAVAILABLE"`, try later |
+| 503 | `MAPS_UPSTREAM_UNAVAILABLE` | An address could not be looked up | Try again |
 
 ### Price offers
 
-`PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_IN_USE`: see [Why was it refused?](/storefront/price-offers#why-was-it-refused). `PRICE_OFFER_IN_USE` means another order took the agreed price at the same moment.
+`PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_IN_USE`: see [Why was it refused?](/storefront/price-offers#why-was-it-refused). `PRICE_OFFER_IN_USE` means another order took the agreed price at the same moment. Reading the bounds and making an offer can also answer `OWN_STORE_PURCHASE`, `ADDRESS_OUT_OF_SERVICE_AREA` and `PRICING_UNAVAILABLE`.
 
 ### Idempotency keys
 

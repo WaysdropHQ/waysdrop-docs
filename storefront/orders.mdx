@@ -403,16 +403,16 @@ Look at each shipment's `status`:
 | `NEEDS_ADDRESS` | You sent no address yet. The items are priced, the delivery is not | Ask for the address and quote again |
 | `BLOCKED` | Something cannot be bought | Read the shipment's `issues` and each line's `issue` |
 
-An `issue` has a `code`, a `message` you can show, and `available` when there is less stock than asked for.
+An `issue` has a `code`, a `message` you can show, `available` when there is less stock than asked for (else null), and `reason` for a price offer that cannot be used (else null).
 
 | `code` | Meaning | What to do |
 | --- | --- | --- |
 | `INSUFFICIENT_STOCK` | Fewer are left than asked for | Offer to change the quantity to `available` |
-| `PRODUCT_UNAVAILABLE` | No longer on sale | Take it out of the bag |
+| `PRODUCT_UNAVAILABLE` | The product or this variant is no longer on sale, or has no price | Take it out of the bag |
 | `STORE_UNAVAILABLE` | The seller takes no orders now | Say so. `opening.closedUntil` says when a holiday ends |
 | `DELIVERY_BLOCKED` | It cannot be delivered to this address | Ask for another address, or offer pickup |
 | `PICKUP_UNAVAILABLE` | It cannot be collected | Offer delivery |
-| `INVALID_OPTIONS` | The add-ons do not fit the product | Send the product to the Waysdrop app, or take it out |
+| `INVALID_OPTIONS` | The variant or the add-ons are not right: for example a product with variants sent without one | Read the product again. If it needs add-ons, send it to the Waysdrop app or take it out |
 | `PRICE_OFFER_UNAVAILABLE` | The agreed price cannot be used | See [Price offers](/storefront/price-offers#buy-at-the-agreed-price) |
 
 ### Delivery
@@ -698,28 +698,35 @@ try {
 
 ### When the order is refused
 
-Nothing was placed and nothing was charged, except where the table says otherwise.
+**Order only a quote with `orderable: true`.** A change since the quote is nearly always `TOTAL_CHANGED`. Most other refusals mean the bag was not orderable, or that something changed at that very moment. Nothing was placed and nothing was charged, except where the table says otherwise.
 
 | Code | What happened | What to do |
 | --- | --- | --- |
 | `409 TOTAL_CHANGED` | The price moved since the quote. `details.total` is the new one | Quote again, show the new total, let the shopper confirm |
 | `409 INSUFFICIENT_STOCK` | Someone else bought it first. `details.stores` names the items | Quote again and show what is left |
-| `409 PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | It stopped selling since the quote | Quote again |
+| `409 PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | The item, its variant or its seller cannot sell now | Quote again |
+| `400 INVALID_OPTIONS` | The variant or add-ons are not right, or a variant is missing | Read the product again |
+| `409 FLASH_LIMIT_REACHED`, `FLASH_SOLD_OUT`, `FLASH_ENDED` | A flash deal limit, or the deal is over | Lower the quantity, or quote again |
 | `409 PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE` | The agreed price cannot be used | See [Price offers](/storefront/price-offers#buy-at-the-agreed-price) |
 | `401 SHOPPER_TOKEN_INVALID` | The sign-in ended | Sign the shopper in again. Keep the bag |
 | `403 PHONE_REQUIRED` | They signed in with an email | Sign them in with a phone number |
 | `422 ADDRESS_REQUIRED` | A delivery without an address | Ask for the address |
+| `422 ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA` | We cannot find the address, or do not serve its country | Ask for another address |
+| `422 CHECKOUT_STORE_LIMIT` | More than 10 branches sell the items | Split the bag into separate orders |
+| `429 QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | Too many quotes, or too many discount codes | Wait `Retry-After` seconds |
+| `503 PRICING_UNAVAILABLE`, `MAPS_UPSTREAM_UNAVAILABLE`, `SERVICE_BUSY` | We cannot price the bag, look up the address or check the shopper right now | Try again in a moment |
 | `422 POD_UNAVAILABLE` | Pay on delivery is not possible for this bag | Send the order without `payOnDelivery` |
-| `400 PROMO_INVALID`, `409 PROMO_CONFLICT` | A discount code does not work for this bag | Leave it out and quote again |
+| `400 PROMO_INVALID` (or `409`), `409 PROMO_CONFLICT` | A discount code does not work for this bag | Leave it out and quote again |
 | `409 OWN_STORE_PURCHASE` | The shopper owns or works for the store | They cannot buy from it |
 | `422 DELIVERY_UNAVAILABLE`, `STORE_OUT_OF_RANGE` | The store cannot deliver to this address | Ask for another address, or offer pickup |
-| `409 INVALID_DELIVERY_SLOT` | The chosen time ends before the store opens | Let the shopper choose a later time |
+| `400` or `409 INVALID_DELIVERY_SLOT` | The delivery time cannot be used | Let the shopper choose another time |
 | `422 PICKUP_UNAVAILABLE`, `PICKUP_BRANCH_MISMATCH` | The items cannot be collected there | Offer delivery, or a branch from `details.soldBy` |
+| `410 CHECKOUT_SESSION_EXPIRED` | You retried a failed order more than 2 hours after the first try | Quote again and use a **new** key |
 | `422 RETURN_URL_NOT_ALLOWED` | `returnUrl` or `cancelUrl` is not on your list | [Return addresses](#return-addresses) |
 | `422 PAYMENT_UNAVAILABLE` | This order cannot be paid this way. No payment is taken | Change the bag or try later, with a **new** key |
 | `503 PAYMENT_START_FAILED` | **The order was kept**, but its payment page did not open | Send the same request again **with the same key** |
 
-[Every error](/storefront/errors#every-code).
+The quote can answer several of these too. [Every error](/storefront/errors#every-code).
 
 ### Pay on delivery
 

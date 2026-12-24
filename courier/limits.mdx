@@ -87,7 +87,7 @@ A `429` `RATE_LIMITED` names the limit in `details.limit` and has a `Retry-After
 
 With `uploads_at_once`, let one upload finish before you start the next; the wait is about a second.
 
-If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works. Too many practice changes of your company at once answer the same.
+If we cannot check limits for a moment, changes answer `503` `SERVICE_BUSY` with `Retry-After`, and reading still works. Too many practice changes of your company at once answer the same. So do maintenance and read-only time, with a `Retry-After` of 300 seconds; during maintenance reading does not work either.
 
 ## Job details
 

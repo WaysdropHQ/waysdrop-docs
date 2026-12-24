@@ -148,7 +148,7 @@ Three more limits count **across all your servers** and have their own codes:
 | `PROMO_RATE_LIMITED` | 60 different discount codes in 10 minutes for one API key |
 | `LOGIN_RATE_LIMITED` | [Sign-in codes](/storefront/sign-in#limits-on-codes) |
 
-**When you get a `429`:** wait the number of seconds in `Retry-After`, then try again. It is sent, also as `details.retryAfterSeconds`, when we know the wait. When it is missing, wait 1 second, then 2, 4, 8, with a little randomness, so all your servers do not retry at the same moment. [Each limit](/storefront/errors#limits-and-quota).
+**When you get a `429`:** wait the number of seconds in `Retry-After` (also `details.retryAfterSeconds`), then try again. The only one without a wait is `PRICE_OFFER_LIMIT` with `limit: "TOO_MANY_LIVE"`, which an offer ending clears. [Each limit](/storefront/errors#limits-and-quota).
 
 Your plan also has a quota for a longer period. Past it, you get `429 QUOTA_EXCEEDED` with `details.quota` (`limit`, `remaining`, `resetAt`).
 

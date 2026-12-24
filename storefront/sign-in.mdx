@@ -315,10 +315,12 @@ It includes orders they placed at your store in the Waysdrop app. Orders at othe
 | `400 CONTACT_REQUIRED` | You sent both `phone` and `email`, or neither | Send exactly one |
 | `400 LOGIN_CODE_INVALID` | The code is wrong, too old or already used, or the contact or `loginId` is not the same as before | Let them try again. After 3 wrong guesses the code is dead: send a new one |
 | `403 PASSWORD_LOGIN_REQUIRED` | The account holds money, is a staff account or changed its number lately, so a code alone is not enough | Ask them to order in the Waysdrop app |
-| `403 ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE` | Waysdrop does not serve this account | They contact Waysdrop support |
+| `403 ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE`, `IDENTITY_BLOCKED` | Waysdrop does not serve this account, phone or email (only after the right code) | Do not send another code. They use another phone or email, or contact Waysdrop support |
+| `403 ACCOUNT_CLOSED` | The account was closed. `details.restorableUntil` is set while it can still be brought back | The same |
+| `422 PHONE_COUNTRY_UNAVAILABLE` | We can't text codes to this number's country | Offer sign-in by email. There is nothing to wait for |
 | `403 STORE_NOT_TRADING` | Your store is suspended or switched off | Contact Waysdrop support |
-| `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait, for `Retry-After` seconds when it is sent. Do not retry in a loop |
-| `503 SERVICE_BUSY` | We could not send the code, or check or save the sign-in | Wait `Retry-After` seconds. If a code is then refused, send a new one. An email sign-in can still read orders when text messages cannot be sent |
+| `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait `Retry-After` seconds. Do not retry in a loop |
+| `503 SERVICE_BUSY` | We could not send the code, or check or save the sign-in | Wait `Retry-After` seconds, or offer sign-in by email. If a code is then refused, send a new one |
 
 ## Limits on codes
 

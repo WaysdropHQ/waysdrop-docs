@@ -308,7 +308,7 @@ curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/quote" \
   }'
 ```
 
-Check that `data.orderable` is `true`, then copy `data.expectedTotalMinor` and `data.currency`. If it is `false`, [`issues` says why](/storefront/orders#when-orderable-is-false). `400` "Unregistered location" means we could not find the address.
+Check that `data.orderable` is `true`, then copy `data.expectedTotalMinor` and `data.currency`. If it is `false`, [`issues` says why](/storefront/orders#when-orderable-is-false). `422 ADDRESS_NOT_FOUND` means we could not find the address.
 
 ## 5. Place the order
 

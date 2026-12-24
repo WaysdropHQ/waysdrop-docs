@@ -84,12 +84,12 @@ Going over a limit is `429`.
 | Public keys (`wsp_pub_…`): 60 requests a minute for one key and IP address | `RATE_LIMITED`, with `details.limit: "public_key_per_minute"` |
 | Your key's quota, when one is set | `QUOTA_EXCEEDED`, with `details.quota` |
 
-- When we know the wait, a `429` carries `Retry-After` in seconds (on `/api/*` also `details.retryAfterSeconds`). Without it, wait 1 second, then 2, 4, 8, with a little randomness.
-- `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` show the limit closest to running out.
+- A limit or quota `429` carries `Retry-After` in seconds (on `/api/*` also `details.retryAfterSeconds` and `details.nextStep`). The one with no wait is `PRICE_OFFER_LIMIT` with `details.limit: "TOO_MANY_LIVE"`: one of the shopper's offers must end first.
+- `RATE_LIMITED` and `QUOTA_EXCEEDED` also carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`: the limit closest to running out.
 
 ## Maintenance
 
-During maintenance every request answers `503` with `details.code: "MAINTENANCE"` and `Retry-After`. While Waysdrop is read-only, only writes do. Wait, then send the same request again, with the same idempotency key.
+During maintenance every request answers `503` with `details.code: "MAINTENANCE"`, `details.nextStep` and `Retry-After: 300`. While Waysdrop is read-only, only writes do. Nothing was done: wait, then send the same request again, with the same idempotency key.
 
 ## Unknown fields and environments
 
