@@ -657,6 +657,36 @@ Creates a **P2P** delivery and collects any upfront creator share via **merchant
 
 Optional query: `?currency=NGN` — display-only override for `*Display` fields on the response (does not change checkout processor or charge currency).
 
+<a id="create-idempotency"></a>
+
+### Safe retries: `Idempotency-Key`
+
+Optional header. Without it, **every call creates a delivery**, so a retry after a timeout can book and charge twice. With it, a repeat pays once.
+
+```bash
+curl -X POST https://api.waysdrop.com/api/request \
+  -H "api-key: $WAYSDROP_SECRET_KEY" \
+  -H "Idempotency-Key: 6f2b8c1e-4a7d-4d1b-9f3e-2c5a7b9d0e11" \
+  -H "Content-Type: application/json" \
+  -d '{ "…": "…" }'
+```
+
+Make one key per delivery (a UUID works: 1 to 255 characters of letters, digits and `_ . : -`), save it with your order **before** the first call, and send the same key on every retry.
+
+What a repeat of the same key returns:
+
+- **Same key, same body:** `201` again, with the first delivery in its current state. Nothing new is created and nothing is charged again. There is no 24-hour limit.
+- **Unpaid `CHECKOUT`:** the same checkout link. If that link can no longer be read back, `409 CHECKOUT_LINK_UNAVAILABLE`.
+- **Another API key:** a separate key space, so the same text there is a new delivery.
+
+<Warning>
+Use one key per delivery. A key you already used with a **different body** answers `409 IDEMPOTENCY_KEY_REUSED`, and nothing is created or charged. To retry the first delivery, send its body again unchanged. For a new delivery, use a new key.
+</Warning>
+
+The order of the fields does not matter, and a top-level `currency` may differ: it only changes how amounts are shown. A repeat on this route has no `Idempotent-Replayed` header. Deliveries created before this check existed (December 2026) still answer a used key with that delivery.
+
+Repeating an `externalReference` returns the stored delivery too, with or without a key.
+
 ### Request body
 
 | Field                        | Type        | Required       | Description                                                                        |
@@ -860,6 +890,8 @@ Nested `p2pDelivery`:
 | `404`  | No merchant specific couriers found…      |
 | `404`  | Courier profile not found                 |
 | `400`  | Selected courier profile is suspended     |
+| `409`  | `IDEMPOTENCY_KEY_REUSED`: the key was already used with a different body. Nothing was created: use a new key for a new delivery |
+| `409`  | `CHECKOUT_LINK_UNAVAILABLE`: a repeated key whose unpaid checkout link can no longer be read back |
 
 ---
 
@@ -1156,7 +1188,7 @@ Send **either** a `quoteId` (you pay exactly the quoted price; the stops and opt
 | `api-key`         | Yes      | Secret key. Needs the **`wallet:spend`** scope when `payment.method` is `WALLET` ([turn it on](/get-started/api-keys#wallet-payments-walletspend)) |
 | `Idempotency-Key` | Yes      | 1 to 255 characters; use a new UUID per booking and reuse it on every retry (see [Errors](/get-started/errors#idempotency)) |
 
-A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key keeps returning the same delivery after the 24-hour replay window and moves no money; an unpaid `CHECKOUT` still carries its `checkoutUrl`.
+A retry with the same key and body replays the first answer (`Idempotent-Replayed: true`) and never charges twice. The same key and body keep returning the same delivery after the 24-hour replay window and move no money; an unpaid `CHECKOUT` still carries its `checkoutUrl`. The same key with a different body is `409 IDEMPOTENCY_KEY_REUSED`, however old the key is: use a new key for a new delivery.
 
 #### Request body
 
@@ -1218,7 +1250,7 @@ Errors use the `/api` error body; the code is in `details.code`. Quote and creat
 | `422`  | `RECIPIENT_PHONE_REQUIRED`                                                                              | A drop-off that needs its delivery code has no phone (`details.field` `dropoffs[i].recipient.phone`, `details.reason` `DROP_CODE_UNREACHABLE`). The quote checks only pay-on-delivery drops; create checks every drop |
 | `503`  | `MAPS_UPSTREAM_UNAVAILABLE`                                                                             | Routing is down; retry shortly                                                        |
 | `400`  | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID`                                                   | Create only: missing or malformed `Idempotency-Key`                                   |
-| `409`  | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`                                             | Create only: same key with another body; the first request is still running (`Retry-After`) |
+| `409`  | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`                                             | Create only: same key with another body (use a new key for a new delivery); the first request is still running (`Retry-After`) |
 | `404`  | `QUOTE_NOT_FOUND`                                                                                       | Unknown quote, another key's, or an app quote                                         |
 | `410`  | `QUOTE_EXPIRED`                                                                                         | The quote is older than 15 minutes                                                    |
 | `409`  | `QUOTE_CONSUMED`, `QUOTE_STALE`                                                                         | The quote already made a delivery; a package or the slot changed after it             |
