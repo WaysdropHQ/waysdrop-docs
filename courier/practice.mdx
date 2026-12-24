@@ -111,7 +111,7 @@ Build for these from the other pages:
 - `RIDER_IS_OWNER` (the owner is not a practice rider) and `TOO_MANY_UNPAID`.
 - A declined invitation, or one that runs out after 7 days.
 - `job.unassigned`, jobs through a sorting centre, and handovers.
-- Paid trips to a failed pickup: practice always shows `tripPayReview` as waiting for a check.
+- Paid trips to a failed pickup or drop-off: practice always shows `tripPayReview` as waiting for a check.
 - Real vehicle type ids. Practice has its own, so **never hard-code an id**: read `GET /api/courier/vehicle-types`.
 - Stored files and places. Photos and positions are checked, then dropped, so a practice photo address shows nothing.
 - Exact timing. An event nobody asked for, such as a request running out, may come a little late, for example with your next call.
