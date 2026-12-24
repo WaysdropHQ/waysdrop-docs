@@ -200,7 +200,7 @@ Only an unexpected failure on our side has no `details.code`: `500`, `502` or `5
 | 422 | `ADDRESS_REQUIRED` | A delivery order without an address | Ask for it |
 | 422 | `ADDRESS_PIN_MISMATCH` | The map pin is far from the written address | Let the shopper check the pin |
 | 422 | `ADDRESS_NOT_FOUND` | We could not find the address in an area we serve | Let the shopper check it, or use another one |
-| 422 | `ADDRESS_OUT_OF_SERVICE_AREA` | We do not serve the country of the address, or the shopper's own country when there is no address (`details.countryCode`) | Trying again does not help |
+| 422 | `ADDRESS_OUT_OF_SERVICE_AREA` | We do not serve the country of the address (`details.countryCode`) | Ask for an address in another country |
 | 422 | `PICKUP_BRANCH_MISMATCH` | That branch does not sell the item | Use a branch from `details.soldBy` |
 | 422 | `PICKUP_UNAVAILABLE` | This store's orders cannot be collected | Use `DELIVERY` |
 | 422 | `DELIVERY_UNAVAILABLE`, `STORE_OUT_OF_RANGE` | A store cannot deliver to this address, or it is past the distance the store delivers to | Ask for another address, or offer pickup |
@@ -220,7 +220,7 @@ Only an unexpected failure on our side has no `details.code`: `500`, `502` or `5
 | 503 | `PRICING_UNAVAILABLE` | No price or exchange rate right now | Try again in a moment |
 | 503 | `MAPS_UPSTREAM_UNAVAILABLE` | The address could not be looked up | Try again |
 | 409, 422 | `POD_UNAVAILABLE` | Pay on delivery is not possible | Order without `payOnDelivery` |
-| 422 | `PAYMENT_UNAVAILABLE` | This order cannot be paid this way, for example the total is under the smallest payment. No payment is taken | Change the bag or try later, with a **new** key |
+| 422 | `PAYMENT_UNAVAILABLE` | We cannot take a card or bank transfer for this order, for example the total is under the smallest payment. Nothing was charged | Change the bag or the address, then order with a **new** key. The same order gets the same answer |
 | 503 | `PAYMENT_START_FAILED` | The order was kept, the payment page did not open | Same request, **same key** |
 | 429 | `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | See [limits](#limits-and-quota) | Wait `Retry-After` seconds |
 

@@ -275,7 +275,7 @@ if (quote.orderable) {
 
 | Field | Meaning |
 | --- | --- |
-| `currency`<br />text | The currency of every amount in this quote. Send it back with the order. |
+| `currency`<br />text | The currency of every amount in this quote. Send it back with the order. Without a delivery address it is an estimate: the address decides the currency, so it can change when you quote with one. |
 | `orderable`<br />true or false | Everything can be ordered as quoted (every shipment PRICED, no issues). |
 | `shipments`<br />list of object | One for each store or branch that sells some of the items. |
 | `offers`<br />list of object | Offers and codes applied. |
@@ -400,7 +400,7 @@ Look at each shipment's `status`:
 | `status` | Meaning | What to do |
 | --- | --- | --- |
 | `PRICED` | Nothing wrong with this shipment | Nothing |
-| `NEEDS_ADDRESS` | You sent no address yet. The items are priced, the delivery is not | Ask for the address and quote again |
+| `NEEDS_ADDRESS` | You sent no address yet. The items are priced, the delivery is not | Ask for the address and quote again. The currency can change with the address |
 | `BLOCKED` | Something cannot be bought | Read the shipment's `issues` and each line's `issue` |
 
 An `issue` has a `code`, a `message` you can show, `available` when there is less stock than asked for (else null), and `reason` for a price offer that cannot be used (else null).
@@ -723,7 +723,7 @@ try {
 | `422 PICKUP_UNAVAILABLE`, `PICKUP_BRANCH_MISMATCH` | The items cannot be collected there | Offer delivery, or a branch from `details.soldBy` |
 | `410 CHECKOUT_SESSION_EXPIRED` | You retried a failed order more than 2 hours after the first try | Quote again and use a **new** key |
 | `422 RETURN_URL_NOT_ALLOWED` | `returnUrl` or `cancelUrl` is not on your list | [Return addresses](#return-addresses) |
-| `422 PAYMENT_UNAVAILABLE` | This order cannot be paid this way. No payment is taken | Change the bag or try later, with a **new** key |
+| `422 PAYMENT_UNAVAILABLE` | We cannot take a card or bank transfer for this order. Nothing was charged | Change the bag or the address, then order with a **new** key |
 | `503 PAYMENT_START_FAILED` | **The order was kept**, but its payment page did not open | Send the same request again **with the same key** |
 
 The quote can answer several of these too. [Every error](/storefront/errors#every-code).

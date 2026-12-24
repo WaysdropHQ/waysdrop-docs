@@ -1400,11 +1400,17 @@ Allowed callback origins include `localhost:3000`, `localhost:3001`, `api-dashbo
         "reference": "DEP_xxx",
         "charge_currency": "NGN",
         "charge_amount": 5000,
+        "credit": { "minor": "500000", "currency": "NGN" },
         "authorization_url": "https://checkout.paystack.com/…",
         "access_code": "…"
     }
 }
 ```
+
+- `charge_amount` and `charge_currency`: what the customer pays.
+- `credit`: what your wallet gets. `minor` is a whole number of the currency's smallest unit, as text, so `"500000"` is NGN 5,000.00. It can differ from the charge, for example when the provider cannot charge in your wallet's currency. `null` when the amount is finer than the smallest unit.
+
+**`422 PAYMENT_UNAVAILABLE`** (`details.code`): we cannot take a card or bank transfer into a wallet in this currency yet. Trying again does not help. Nothing was saved, so you can use the same reference later.
 
 Redirect the customer to `checkout_url` or `authorization_url`. Store `reference` (and your `merchantReference`) to reconcile the **`payment.received`** webhook.
 
