@@ -14,7 +14,7 @@ Shopper's browser          Your server                     Waysdrop
   types phone       →      POST /shoppers/login-code   →   sends a 6-digit code
                            keeps loginId               ←   loginId
   types the code    →      POST /shoppers/verify       →   checks it
-                           keeps shopperToken          ←   shopperToken (30 minutes)
+                           keeps shopperToken          ←   shopperToken
 ```
 
 <CodeGroup>
@@ -148,6 +148,7 @@ The second:
     "data": {
         "shopperToken": "<shopper token>",
         "expiresAt": "2026-12-10T10:30:00.000Z",
+        "sessionEndsAt": "2026-12-10T12:00:00.000Z",
         "canOrder": true
     }
 }
@@ -184,8 +185,9 @@ The second:
 
 | Field | Meaning |
 | --- | --- |
-| `shopperToken`<br />text | Send as `X-Shopper-Token`. Valid for 30 minutes, with this API key and this store only. Keep it on your server. |
-| `expiresAt`<br />date-time | After this, sign the shopper in again. A token cannot be renewed. |
+| `shopperToken`<br />text | Send as `X-Shopper-Token`. Works with this API key and this store only. Keep it on your server. |
+| `expiresAt`<br />date-time | When the sign-in ends if it is not used again: 30 minutes from now. Every call with the token moves it. |
+| `sessionEndsAt`<br />date-time | When it ends however much it is used: 2 hours after sign-in. |
 | `canOrder`<br />true or false | false for an email sign-in, which can read orders but not place one or book a return. |
 
 </Accordion>
@@ -212,10 +214,26 @@ The shopper token lets you act for that person at your store. It works only toge
 
 - **Keep it on your server**, in the shopper's session. Give the browser only your own session cookie.
 - **Never** put it in a URL, a log or another shopper's session.
-- **It lasts 30 minutes** (`expiresAt`) and cannot be renewed. After that, every call with it is `401 SHOPPER_TOKEN_INVALID`: sign the shopper in again. Keep their bag, so that they lose nothing.
+- **It ends 30 minutes after its last use, and at the latest 2 hours after sign-in** (`sessionEndsAt`). The token itself never changes. After that, every call with it is `401 SHOPPER_TOKEN_INVALID`: sign the shopper in again. Keep their bag, so that they lose nothing.
 - **It works for one store and one API key.** After you rotate or change the key, shoppers sign in again.
 
 Send it in the `X-Shopper-Token` header.
+
+## Sign the shopper out
+
+When the shopper signs out of your site, end the token too, and forget it. It stops working at once. Their sign-ins on other devices and in the Waysdrop app stay.
+
+```bash
+curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/sign-out" \
+  -H "api-key: $WAYSDROP_SECRET_KEY" -H "X-Shopper-Token: $SHOPPER_TOKEN"
+```
+
+{/* contract: signOutStorefrontShopper */}
+```json
+{ "success": true, "message": "Signed out", "data": { "signedOut": true } }
+```
+
+`401 SHOPPER_TOKEN_INVALID` means it had ended already: treat the shopper as signed out. `503 SERVICE_BUSY` means the sign-out is not done yet: try again.
 
 ## Show the shopper their orders
 
@@ -234,6 +252,8 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/me" \
         "phone": "+234*****0000",
         "email": null,
         "canOrder": true,
+        "expiresAt": "2026-12-10T10:45:00.000Z",
+        "sessionEndsAt": "2026-12-10T12:00:00.000Z",
         "orders": {
             "items": [
                 {
@@ -245,7 +265,9 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/me" \
                     "method": "DELIVERY",
                     "placedAt": "2026-12-10T10:00:00.000Z",
                     "total": { "amountMinor": "1550000", "currency": "NGN" },
-                    "payment": "PAID"
+                    "payment": "PAID",
+                    "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+                    "paymentReference": "PAY-0001"
                 }
             ],
             "page": { "limit": 20, "nextCursor": null }

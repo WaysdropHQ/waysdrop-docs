@@ -164,7 +164,7 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches" -H "api-key: $WAYSDR
                     "country": "Nigeria",
                     "countryCode": "NG"
                 },
-                "location": { "lat": 6.6018, "lng": 3.3515 },
+                "location": { "lat": 6.6018, "lon": 3.3515, "lng": 3.3515 },
                 "pickup": true,
                 "openNow": true,
                 "takingOrders": true,
@@ -198,9 +198,10 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches" -H "api-key: $WAYSDR
 | `address.postalCode`<br />text or null | null when there is none. |
 | `address.country`<br />text | The country's name. |
 | `address.countryCode`<br />text or null | Two letters, such as `NG`. |
-| `location`<br />object or null | The point on the map. null when not set. Note: longitude is `lng` here and `lon` in delivery addresses. |
+| `location`<br />object or null | The point on the map. null when not set. Longitude is `lon`, as in delivery addresses; `lng` is the same number under its first name. |
 | `location.lat`<br />number | Latitude. |
-| `location.lng`<br />number | Longitude. |
+| `location.lon`<br />number | Longitude. |
+| `location.lng`<br />number | The same as `lon`. |
 | `pickup`<br />true or false | A buyer can collect an order here. |
 | `openNow`<br />true or false or null | null when the branch set no hours (it counts as open). |
 | `takingOrders`<br />true or false | false: its items cannot be ordered now. |
@@ -215,7 +216,7 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches" -H "api-key: $WAYSDR
 `pickup: true` means shoppers can collect orders there.
 
 <Warning>
-**Each branch sells its own copies of products, with their own ids.** The product list shows the main store's copies only. An order with those ids is sold by the main store, and can be collected only there. You get the ids of a branch's own copies only when you [send products](/storefront/stock-and-sync#send-products) with that `branchId`: keep the `productId` from the answer.
+**Each branch sells its own copies of products, with their own ids.** The product list shows the main store's copies only. An order with those ids is sold by the main store, and can be collected only there. [The branch's stock](/storefront/stock-and-sync#read-stock) lists them: `branchVariantId`, or `branchProductId` for a product without variants. Quote and order with those to sell from that branch.
 </Warning>
 
 ## Products

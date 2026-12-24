@@ -26,6 +26,8 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches/$BRANCH_ID/stock" \
             {
                 "productId": "0193b2f4-0000-7000-8000-00000000e201",
                 "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+                "branchProductId": "0193b2f4-0000-7000-8000-00000000e211",
+                "branchVariantId": "0193b2f4-0000-7000-8000-00000000e311",
                 "sku": "BX-M",
                 "available": 24,
                 "stockState": "IN_STOCK"
@@ -33,6 +35,8 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches/$BRANCH_ID/stock" \
             {
                 "productId": "0193b2f4-0000-7000-8000-00000000e201",
                 "variantId": "0193b2f4-0000-7000-8000-00000000e302",
+                "branchProductId": "0193b2f4-0000-7000-8000-00000000e211",
+                "branchVariantId": "0193b2f4-0000-7000-8000-00000000e312",
                 "sku": "BX-L",
                 "available": 0,
                 "stockState": "SOLD_OUT"
@@ -49,6 +53,8 @@ curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/branches/$BRANCH_ID/stock" \
 | --- | --- |
 | `productId`<br />UUID or null | The store's product id; null when only the branch sells it. |
 | `variantId`<br />UUID or null | The store's variant id; null for a product without variants (or a branch-only item). |
+| `branchProductId`<br />UUID | This branch's own id for the product. Order with it to sell from this branch, when `branchVariantId` is null. On the main store's rows, the same as `productId`. |
+| `branchVariantId`<br />UUID or null | This branch's own id for the variant. Order with it to sell from this branch. null for a product without variants. |
 | `sku`<br />text or null | Your own code for it. null when none was set. |
 | `available`<br />whole number or null | What this branch can sell now. null when it does not count the item. |
 | `stockState`<br />`IN_STOCK`, `LOW_STOCK`, `SOLD_OUT`, `UNLIMITED` | `UNLIMITED`: the store does not count it (`available` null). `LOW_STOCK` follows the store's own threshold. |

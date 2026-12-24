@@ -124,7 +124,9 @@ if (order.summary.payment == 'PAID') {
         "payBefore": null,
         "trackingUrl": "https://waysdrop.com/track-package/WD-ORD-2M4N8P",
         "proofOfDelivery": { "step": "NOT_YET", "completedAt": null },
-        "pickup": null
+        "pickup": null,
+        "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+        "paymentReference": "PAY-0001"
     }
 }
 ```
@@ -163,12 +165,14 @@ All the fields of an order in a list, and:
 | `pickup.readyAt`<br />date-time or null | Since when it can be collected. null: not ready yet. |
 | `pickup.collectBy`<br />date-time or null | The last moment to collect it. |
 | `pickup.expired`<br />true or false | true: it was not collected in time. |
+| `checkoutId`<br />UUID or null | The payment this order belongs to: orders paid together share it, and the webhooks carry it. null on an older order. |
+| `paymentReference`<br />text or null | The `ref` your return page gets. null on an older order. |
 
 **Order in a list**
 
 | Field | Meaning |
 | --- | --- |
-| `orderId`<br />UUID | Save it: there is no list of all your store's orders. |
+| `orderId`<br />UUID | Save it. (`GET /api/stores/{storeId}/orders` lists the orders placed through your API keys, newest first; `updatedSince` catches you up after an outage.) |
 | `orderNumber`<br />text | The number to show people. |
 | `branchId`<br />UUID | The store or branch that sells it. |
 | `branchName`<br />text or null | The store's or branch's name. |

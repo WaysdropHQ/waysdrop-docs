@@ -84,7 +84,7 @@ const client = new WaysdropClient({
 | --- | --- | --- | --- |
 | 400 | `CONTACT_REQUIRED` | Both `phone` and `email`, or neither | Send exactly one |
 | 400 | `LOGIN_CODE_INVALID` | Wrong, old or used code | Try again, or send a new code |
-| 401 | `SHOPPER_TOKEN_INVALID` | Missing, older than 30 minutes, or made with another key or store | Sign the shopper in again |
+| 401 | `SHOPPER_TOKEN_INVALID` | Missing, ended (30 minutes unused, 2 hours after sign-in, or signed out), or made with another key or store | Sign the shopper in again |
 | 403 | `PHONE_REQUIRED` | The shopper signed in with an email | Sign in with a phone |
 | 403 | `PASSWORD_LOGIN_REQUIRED` | The account holds money, or is a staff account | The shopper uses the Waysdrop app |
 | 403 | `ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE` | Waysdrop does not serve this account | The shopper contacts Waysdrop support |

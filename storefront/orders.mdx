@@ -639,7 +639,9 @@ try {
         "dueOnDelivery": { "amountMinor": "0", "currency": "NGN" },
         "paymentUrl": "https://pay.example/c/abc123",
         "cancelUrlUsed": true,
-        "payBefore": "2026-12-10T10:30:00.000Z"
+        "payBefore": "2026-12-10T10:30:00.000Z",
+        "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+        "paymentReference": "PAY-0001"
     }
 }
 ```
@@ -675,6 +677,8 @@ try {
 | `paymentUrl`<br />text or null | Send the shopper here. null when nothing is due now. |
 | `cancelUrlUsed`<br />true or false or null | Whether this payment page sends a shopper who cancels to `cancelUrl`; null without a payment page. |
 | `payBefore`<br />date-time or null | Unpaid by then, the order is cancelled and its stock goes back. |
+| `checkoutId`<br />UUID or null | The payment these orders share. Reading an order and the webhooks give it again. |
+| `paymentReference`<br />text or null | The `ref` your return page gets. Save it, to match the shopper who comes back. |
 
 </Accordion>
 
@@ -698,7 +702,7 @@ Nothing was placed and nothing was charged, except where the table says otherwis
 | `409 INSUFFICIENT_STOCK` | Someone else bought it first. `details.stores` names the items | Quote again and show what is left |
 | `409 PRODUCT_UNAVAILABLE`, `STORE_UNAVAILABLE` | It stopped selling since the quote | Quote again |
 | `409 PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE` | The agreed price cannot be used | See [Price offers](/storefront/price-offers#buy-at-the-agreed-price) |
-| `401 SHOPPER_TOKEN_INVALID` | The 30 minutes are over | Sign the shopper in again. Keep the bag |
+| `401 SHOPPER_TOKEN_INVALID` | The sign-in ended | Sign the shopper in again. Keep the bag |
 | `403 PHONE_REQUIRED` | They signed in with an email | Sign them in with a phone number |
 | `422 ADDRESS_REQUIRED` | A delivery without an address | Ask for the address |
 | `422 POD_UNAVAILABLE` | Pay on delivery is not possible for this bag | Send the order without `payOnDelivery` |

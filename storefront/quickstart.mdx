@@ -249,7 +249,7 @@ curl -X POST "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/shoppers/verify" \
   -d '{ "phone": "+2348000000000", "loginId": "0193b2f4-0000-7000-8000-00000000a101", "code": "000000" }'
 ```
 
-Keep the `shopperToken` from the answer. It lasts 30 minutes:
+Keep the `shopperToken` from the answer. It ends 30 minutes after its last use, and at the latest 2 hours after sign-in:
 
 ```bash
 export SHOPPER_TOKEN="…"
