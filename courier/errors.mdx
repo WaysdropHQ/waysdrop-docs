@@ -60,7 +60,7 @@ An id that is not yours answers `404`, the same as one that does not exist.
 | Status | Code | Cause | What to do |
 | --- | --- | --- | --- |
 | 429 | `RATE_LIMITED` | Too many calls, more than 5 files uploading at once (`uploads_at_once`), or the day's 50 new vehicles used, plate and VIN changes included (`new_vehicles_per_day`). With a test key, also a [practice limit](/courier/limits#practice). `details.limit` names it | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
-| 503 | `SERVICE_BUSY` | We cannot take this change right now, for example too many practice changes at once. Reading still works. Nothing was done | Wait `Retry-After` seconds, then send the same request again, with the same `Idempotency-Key` if the call takes one ([positions](/courier/positions) do not) |
+| 503 | `SERVICE_BUSY` | We cannot take this change right now, for example too many practice changes at once, or Waysdrop is under maintenance or read-only (the wait is then 300 seconds). Reading still works, except during maintenance. Nothing was done | Wait `Retry-After` seconds, then send the same request again, with the same `Idempotency-Key` if the call takes one ([positions](/courier/positions) do not) |
 | 500 | `INTERNAL_ERROR` | Something broke on our side | Retry with the same `Idempotency-Key`, more slowly each time. If it stays, send us the `correlationId` |
 
 ## Requests and jobs

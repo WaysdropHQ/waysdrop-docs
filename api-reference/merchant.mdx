@@ -13,14 +13,13 @@ All routes use **`ApiKeyJWTAuthGuard`** + **`UserGuard`**.
 
 ## Authentication
 
-Send **one** of:
+| Method | Header          | Value                   |
+| ------ | --------------- | ----------------------- |
+| JWT    | `Authorization` | `Bearer <access_token>` |
 
-| Method  | Header          | Value                                         |
-| ------- | --------------- | --------------------------------------------- |
-| API key | `api-key`       | `wsp_live_<64 hex>` or `wsp_staging_<64 hex>` |
-| JWT     | `Authorization` | `Bearer <access_token>`                       |
+**API keys are refused here** with `403 API_KEY_ROUTE_NOT_ALLOWED`: a key reaches only the [Partner API](/api-reference/api) routes. See [API key errors](/get-started/errors#api-key-errors).
 
-The authenticated user must be **active** (not banned). API-key auth resolves the merchant user from the key record.
+The authenticated user must be **active** (not banned).
 
 **Store-only operations:** `POST /merchant/courier` and `DELETE /merchant/couriers/:courierId` require an **active Store profile** (`type: Store`, `status: ACTIVE`, `active: true`). Otherwise:
 
@@ -67,8 +66,6 @@ Nest exceptions use this shape (via `SentryExceptionFilter`):
   "details": { "error": "Bad Request" }
 }
 ```
-
-**Quota exceeded (API key, `429`):** `message` may be an object with `quota` (`limit`, `remaining`, `resetAt`, `resetIn`).
 
 ---
 
@@ -129,7 +126,7 @@ If the courier was previously removed (soft-deleted link), the same row is resto
 | `404`  | Courier not found                            |
 | `409`  | Courier is already on your list              |
 | `400`  | Validation (invalid UUID, empty body field)  |
-| `401`  | Authentication required / invalid key or JWT |
+| `401`  | Not signed in, or the token is no longer valid |
 
 ### Sample — conflict
 

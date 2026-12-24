@@ -27,11 +27,15 @@ A **secret** key rejects requests that look like a browser. From a web page, use
 
 ### Errors
 
-| Status | When                                                                |
-| ------ | ------------------------------------------------------------------- |
-| `401`  | Missing key, invalid format, or validation failed                   |
+| Status | When                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------ |
+| `401`  | Missing, malformed or unknown key, the wrong environment, or an IP address that is not allowed   |
+| `402`  | Your API usage is unpaid                                                                         |
 | `403`  | Key inactive or expired, a secret key used from a browser, or a public key on a secret-key route |
-| `429`  | Quota exceeded (`message` may include `quota` object)               |
+| `429`  | Too many requests, or the key's quota is used up                                                 |
+| `503`  | We could not check the key. Try again, and keep it                                               |
+
+`details.code` says which one, and `details.nextStep` what to do: [every key error](/get-started/errors#api-key-errors).
 
 ### Account requirements (delivery flows)
 
@@ -63,17 +67,21 @@ A **secret** key rejects requests that look like a browser. From a web page, use
 
 ```json
 {
-    "statusCode": 422,
+    "statusCode": 400,
     "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "POST",
     "timestamp": "2026-05-15T12:00:00.000Z",
     "path": "/api/request",
-    "message": "Insufficient balance",
-    "details": { "error": "Unprocessable Entity" }
+    "message": "destinationContactEmail: must be an email",
+    "details": {
+        "error": "Bad Request",
+        "code": "VALIDATION_FAILED",
+        "errors": [{ "field": "destinationContactEmail", "message": "must be an email" }]
+    }
 }
 ```
 
-Validation errors: `message` is a single string with fields joined by `; `.
+Switch on `details.code`. A wrong field is `VALIDATION_FAILED`, and `details.errors` lists each one. See [Errors](/get-started/errors).
 
 ---
 
@@ -846,7 +854,7 @@ Nested `p2pDelivery`:
 
 | Status | Message (examples)                        |
 | ------ | ----------------------------------------- |
-| `422`  | Insufficient balance                      |
+| `402`  | `INSUFFICIENT_FUNDS` (wallet too low)     |
 | `400`  | Invalid packages selection                |
 | `400`  | Origin and destination cannot be the same |
 | `400`  | No fleet type found for the given weight  |
@@ -1219,7 +1227,7 @@ Errors use the `/api` error body; the code is in `details.code`. Quote and creat
 | `402`  | `INSUFFICIENT_FUNDS`                                                                                    | `WALLET` and the balance cannot cover it                                              |
 | `403`  | `API_KEY_SCOPE_REQUIRED`                                                                                | `WALLET` and the key lacks `wallet:spend`                                             |
 | `422`  | `PAYMENT_METHOD_UNAVAILABLE`                                                                            | No merchant wallet in the chosen currency                                             |
-| `429`  | _(none)_                                                                                                | Over 20 (quote) or 10 (create) a minute; see `Retry-After`                            |
+| `429`  | `RATE_LIMITED`                                                                                          | Over 20 (quote) or 10 (create) a minute; see `Retry-After`                            |
 
 Tracking, cancellation and webhooks work as for other deliveries (`GET /api/deliveries/:deliveryId`, [Webhooks](/get-started/webhooks)).
 
@@ -1534,7 +1542,7 @@ Switch on `details.code`.
 | `404`  | `DELIVERY_NOT_FOUND`         | Not one of your deliveries                                                                                                                                |
 | `409`  | `COLLECTION_NOT_READY`       | No courier has the delivery yet. The link is sent automatically once one does                                                                              |
 | `409`  | `COLLECTION_LINK_NOT_NEEDED` | Nothing to send. `details.reason` is `FINISHED` (pickup done or closed), `NO_LINK_USED` (no code is needed, or it is confirmed in the app) or `NO_CONTACT` |
-| `429`  | `COLLECTION_LINK_LIMIT`      | Too soon or too many today. `details.retryAfterSec` says how long to wait                                                                                  |
+| `429`  | `COLLECTION_LINK_LIMIT`      | Too soon or too many today. Wait `details.retryAfterSeconds` (also in `Retry-After`)                                                                       |
 
 ---
 

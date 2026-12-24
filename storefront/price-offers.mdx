@@ -405,7 +405,7 @@ When it cannot be used, the reason is in `issue.reason` (quote) or `details.reas
 | `PRICE_TOO_LOW_TO_OFFER` | The price is too low to negotiate |
 | `CURRENCY`, `PRICE_UNAVAILABLE` | There is no usable price for it now |
 | `NO_PERSONAL_PROFILE` | The account has no personal profile. The shopper needs another account |
-| `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE` and others | It cannot be bought now |
+| `INSUFFICIENT_STOCK`, `PRODUCT_UNAVAILABLE`, `VARIANT_UNAVAILABLE` and others | It cannot be bought now |
 
 **`PRICE_OFFER_REFUSED`:** this step is not possible. `details.reason`:
 
@@ -420,15 +420,25 @@ When it cannot be used, the reason is in `issue.reason` (quote) or `details.reas
 
 **`409 PRICE_OFFER_CHANGED`:** the other side moved first. Read the offer again.
 
-**`429 PRICE_OFFER_LIMIT`:** too many offers. `details.limit`:
+**`429 PRICE_OFFER_LIMIT`:** too many offers. `Retry-After` and `details.retryAfterSeconds` say how long to wait, except for `TOO_MANY_LIVE`. `details.limit`:
 
 | Limit | Meaning |
 | --- | --- |
-| `TOO_MANY_LIVE` | Too many open offers at once |
+| `TOO_MANY_LIVE` | Too many open offers at once. There is no wait to count down: one must end first (withdrawn, declined, used or expired) |
 | `DAILY_LIMIT` | Too many offers today |
 | `PRODUCT_DAILY_LIMIT` | Too many on this product today. `triesLeft` in the bounds shows how many are left |
 | `STORE_DAILY_LIMIT` | Too many to this store today |
 | `PRODUCT_COOLDOWN` | Too soon after the last offer on this product |
 | `STORE_BUSY` | The store has received its most for today |
+
+Accepting an offer can answer `409 PRICE_OFFER_UNAVAILABLE` too, when the item cannot be bought any more (`details.reason`, `details.available`).
+
+**Also from the bounds and from making an offer:**
+
+| Code | Meaning |
+| --- | --- |
+| `409 OWN_STORE_PURCHASE` | The shopper owns or works for this store |
+| `422 ADDRESS_OUT_OF_SERVICE_AREA` | We do not serve the shopper's country |
+| `503 PRICING_UNAVAILABLE` | No price or exchange rate right now. Try again in a moment |
 
 Handle a reason you do not know like the general case: read the offer again and show its state.

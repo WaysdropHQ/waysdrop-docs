@@ -369,3 +369,8 @@ Your store's share is taken from your **store wallet** at this moment. Keep mone
 | `409 RETURN_NOT_ELIGIBLE` | It cannot go back. `details.reason` is one of the reasons above | Check again |
 | `409 RETURN_TERMS_CHANGED` | The reason is not the quoted one, or the terms changed | Quote again |
 | `409 RETURN_FEE_DUE`, `RETURN_IN_APP` | The shopper must book this one | Send them to the Waysdrop app |
+| `404 ORDER_NOT_FOUND` | Not this shopper's order | Check the token and the id |
+| `422 ADDRESS_NOT_FOUND`, `ADDRESS_OUT_OF_SERVICE_AREA` | An address of the way back cannot be found, or is in a country we do not serve | The store arranges the return itself. Trying again does not help |
+| `422 ROUTE_UNREACHABLE`, `PACKAGE_TOO_HEAVY_FOR_TYPE` | No courier can take this way back | The store arranges the return itself |
+| `422 PRICING_UNAVAILABLE` | The way back cannot be priced (`details.reason`) | With `FX_UNAVAILABLE`, try later. Otherwise the store arranges it |
+| `503 MAPS_UPSTREAM_UNAVAILABLE` | An address could not be looked up | Try again |
