@@ -1,0 +1,40 @@
+---
+title: "Pay"
+description: "What the pay figure means, commission, currencies, when pay is held, and pay on delivery"
+---
+
+## What `pay` is
+
+`pay` on a request or job is **what your company gets**, after Waysdrop's commission is taken. There is nothing more to subtract, and you need not work anything out.
+
+{/* contract: MoneyWire */}
+```json
+{ "amountMinor": "150000", "currency": "NGN" }
+```
+
+That is NGN 1,500.00 ([money](/courier/basics#money)). The currency is the job's own, so different jobs can use different currencies. Add up totals per currency; never add them together.
+
+`pay` can change while a job runs, for example when a customer [moves an address](/courier/problems#the-address-changes) or a drop-off fails and a return is added. You get `job.changed` with `PAY`; read the job for the new figure.
+
+On a `CANCELLED` job, `pay` is what was agreed, not money you got. **Leave cancelled jobs out when you add up pay.** A trip to a failed stop can still have earned something: that is the stop's `tripPay`.
+
+## When you are paid
+
+Finishing a job pays the company the same way it does in the Waysdrop app. **No call of this API can withdraw, send or spend money, or show a balance or bank details.** The owner handles money in the app.
+
+## When pay is checked first
+
+Only a **failed pickup or drop-off** can wait. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before paying it. The rest of the job is paid as usual. See [pay for a failed stop](/courier/problems#pay-for-a-failed-stop).
+
+| Field | Meaning |
+| --- | --- |
+| `tripPay` | What the trip to a failed stop earned, after commission. For a drop-off it is the way there and back, and it is set only when staff checked it: otherwise that pay is part of the job's `pay`. `null` while staff check it, when they reject it, or when there is none |
+| `tripPayReview` | `status` (`UNDER_REVIEW`, `APPROVED` or `REJECTED`) and `amount`. `null`: no check |
+
+## Jobs the customer pays after you accept
+
+On a request with `customerPaysAfterAccept: true`, you agree the price first and the customer pays next. The job is yours only after they pay. [Details](/courier/requests#when-the-customer-pays-later).
+
+## Pay on delivery
+
+Some drop-offs have `collect`: the receiver pays for the **goods** on their own phone before the rider hands them over. This is not your pay, and **the rider never takes cash.** Your pay is the job's `pay`, as usual. See [pay on delivery](/courier/running-a-job#pay-on-delivery).

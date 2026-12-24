@@ -17,12 +17,65 @@
                 "get-started/integration-guide",
                 "get-started/migrate-to-v2",
                 "get-started/multi-stop-deliveries",
-                "get-started/storefront",
                 "get-started/oauth",
                 "get-started/errors",
                 "get-started/webhooks",
                 "get-started/embed-widget",
                 "get-started/sdks"
+            ]
+        },
+        {
+            "group": "Storefront API",
+            "pages": [
+                "get-started/storefront",
+                "storefront/quickstart",
+                "storefront/basics",
+                "storefront/catalogue",
+                "storefront/stock-and-sync",
+                "storefront/sign-in",
+                "storefront/orders",
+                "storefront/payment",
+                "storefront/events",
+                "storefront/price-offers",
+                "storefront/returns",
+                "storefront/errors",
+                "storefront/going-live"
+            ]
+        },
+        {
+            "group": "Courier API",
+            "pages": [
+                "courier/overview",
+                "courier/quickstart",
+                "courier/how-it-works",
+                "courier/keys",
+                "courier/basics",
+                "courier/requests",
+                "courier/running-a-job",
+                "courier/problems",
+                "courier/positions",
+                "courier/riders-and-vehicles",
+                "courier/pay",
+                "courier/webhooks",
+                "courier/events",
+                "courier/practice",
+                "courier/limits",
+                "courier/errors",
+                "courier/common-mistakes",
+                "courier/going-live",
+                "courier/changelog"
+            ]
+        },
+        {
+            "group": "Courier API reference",
+            "pages": [
+                "api-reference/courier/account",
+                "api-reference/courier/jobs",
+                "api-reference/courier/stops",
+                "api-reference/courier/riders",
+                "api-reference/courier/vehicles",
+                "api-reference/courier/practice",
+                "api-reference/courier/objects"
             ]
         },
         {

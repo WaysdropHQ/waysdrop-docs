@@ -1,0 +1,26 @@
+---
+title: "Common mistakes"
+description: "What developers get wrong most, and how to fix it"
+---
+
+| Mistake | What you see | Fix |
+| --- | --- | --- |
+| Calling from a web page or app | `403` `SECRET_KEY_IN_BROWSER` | Call from your server, and replace the key |
+| Sending the key as `Authorization: Bearer …` | `401` `API_KEY_WRONG_HEADER` | Send it in `api-key` |
+| Using a merchant key (`wsp_…`) | `401` `API_KEY_WRONG_TYPE` | Make a courier key |
+| No positions sent | An empty list of requests, `lastSeenAt: null` | [Send positions](/courier/positions) every 10 seconds on a job, every minute when free |
+| No vehicle, or a vehicle that is not `AVAILABLE` | No requests, `NO_ELIGIBLE_VEHICLE` | [Give the rider one](/courier/riders-and-vehicles#give-it-to-a-rider) |
+| Using the `invitationId` as a `riderId` | `404` `RIDER_NOT_FOUND` | Use `id`, which exists once they accept. Only reading one rider takes both |
+| Leaving out the rider, or the wrong one | `VALIDATION_FAILED`, or `404` `STOP_NOT_FOUND` | Send the `riderId` of the job |
+| A new `Idempotency-Key` on every retry | The action happens twice, or a `409` | Save the key with the action, and [reuse it](/courier/basics#safe-retries) |
+| Calling on the way after accepting | Nothing changes | Waysdrop sets `EN_ROUTE` for you. Call what `actions` shows |
+| Completing a pickup with a code | `STOPS_INVALID_INPUT` | The sender confirms the rider's code; you send nothing |
+| Storing or logging the pickup code | A leaked code | Show it on the rider's screen only |
+| Keeping the code as a number | A code starting with 0 fails | Keep it as text |
+| Keeping customer addresses after the job | Personal data you should not have | Delete them when the job is over |
+| Checking the webhook signature on parsed JSON | Every message fails the check | Use the [raw body](/courier/webhooks#3-check-the-signature) |
+| Processing events as they arrive, in order | Old states overwrite new ones | Keep the highest `sequence` per object, and read the job |
+| Reading `message` to decide what to do | Breaks when the words change | Switch on `details.code` |
+| Calling `GET /api/courier/jobs/{jobId}` in a loop | `429` on job details | Use webhooks or `GET /api/courier/jobs` |
+| Money as a floating-point number | Wrong totals | Use whole minor units or a decimal type |
+| Sending a `HEIC` photo | `415` `UPLOAD_HEIC_UNSUPPORTED` | Convert it to JPG |

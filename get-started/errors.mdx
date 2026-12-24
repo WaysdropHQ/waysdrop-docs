@@ -75,158 +75,140 @@ List routes under `/v2/` use keyset pagination: pass `limit` and the opaque `cur
 
 ## Rate limits
 
-- A global limit of 180 requests per minute per IP applies. Responses carry `X-RateLimit-*` headers, and `429` responses carry `Retry-After`.
-- Some routes have lower limits, documented on the route.
-- Public keys (`wsp_pub_…`) are limited to 60 requests per minute per key and IP.
-- Quotas are reported in `details.quota` (see below).
-- `402` means API usage is unpaid: top up your wallet.
-- In maintenance and read-only mode, writes answer `400`.
-- Unknown request body fields are stripped.
+Going over a limit is `429`.
+
+| Limit | `details.code` on `/api/*` |
+| --- | --- |
+| 180 requests a minute from one IP address. Going over blocks the address for 10 seconds | `RATE_LIMITED`, with `details.limit: "requests_per_ip"` |
+| Some routes have a lower limit of their own, documented on the route | `RATE_LIMITED`, or the route's own code |
+| Public keys (`wsp_pub_…`): 60 requests a minute for one key and IP address | `RATE_LIMITED`, with `details.limit: "public_key_per_minute"` |
+| Your key's quota, when one is set | `QUOTA_EXCEEDED`, with `details.quota` |
+
+- A limit or quota `429` carries `Retry-After` in seconds (on `/api/*` also `details.retryAfterSeconds` and `details.nextStep`). The one with no wait is `PRICE_OFFER_LIMIT` with `details.limit: "TOO_MANY_LIVE"`: one of the shopper's offers must end first.
+- `RATE_LIMITED` and `QUOTA_EXCEEDED` also carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`: the limit closest to running out.
+
+## Maintenance
+
+During maintenance every request answers `503` with `details.code: "MAINTENANCE"`, `details.nextStep` and `Retry-After: 300`. While Waysdrop is read-only, only writes do. Nothing was done: wait, then send the same request again, with the same idempotency key.
+
+## Unknown fields and environments
+
+- Unknown request body fields are stripped, except on the [Storefront API](/storefront/basics#requests), which refuses them with `400`.
 - Staging keys work only on staging, live keys only on live.
 
-## API key auth errors
+## API key errors
 
-### Missing API key
-
-**Status**: `401 Unauthorized`  
-**Message**: `API key is required`
+A refused key or limit says exactly why, in `details.code`, and what to do, in `details.nextStep`:
 
 ```json
 {
     "statusCode": 401,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
+    "timestamp": "2026-12-10T10:00:00.000Z",
     "path": "/api/countries",
-    "message": "API key is required"
+    "message": "API key is required",
+    "details": {
+        "error": "Unauthorized",
+        "code": "API_KEY_MISSING",
+        "nextStep": "Send your key in the `api-key` header."
+    }
 }
 ```
 
-### Invalid API key format
+| Status | Code | Cause | Fix |
+| --- | --- | --- | --- |
+| 401 | `API_KEY_MISSING` | No `api-key` header | Send your key in `api-key` |
+| 401 | `API_KEY_WRONG_HEADER` | The key is in the `Authorization` header | Send it in `api-key`, without "Bearer" |
+| 401 | `API_KEY_MALFORMED` | Not a whole key. `details.receivedLength` says how many characters arrived | Copy the whole key again, with no spaces or quotes |
+| 401 | `API_KEY_WRONG_TYPE` | A courier key (`wsc_…`) | Use a `wsp_` key |
+| 401 | `API_KEY_INVALID` | No account has this key | Check which key you copied. If it was deleted, create a new one |
+| 401 | `API_KEY_WRONG_ENVIRONMENT` | A staging key on the live address, or the other way round | `wsp_staging_…` with `staging-api.waysdrop.com`, `wsp_live_…` with `api.waysdrop.com` |
+| 401 | `API_KEY_IP_NOT_ALLOWED` | The key has a list of allowed IP addresses. `details.callerIp` is not on it | Add that address in the dashboard, or clear the list |
+| 402 | `API_BILLING_UNPAID` | Your merchant wallet cannot pay for your API usage | Add money to it. Calls work again at once |
+| 403 | `API_KEY_INACTIVE` | The key is switched off, or its account is not active | Switch it on in the dashboard, or contact support |
+| 403 | `API_KEY_EXPIRED` | The key is past its end date | Create a new key |
+| 403 (or 401) | `API_KEY_PUBLIC_NOT_ALLOWED` | A public key on a route that needs the secret key | Call from your server with the secret key |
+| 403 | `API_KEY_ORIGIN_NOT_ALLOWED` | A public key from a website that is not on its list (`details.origin`) | Add the address under **Allowed browser origins** |
+| 403 | `SECRET_KEY_IN_BROWSER` | A secret key in a request that looks like a browser's. `details.headers` says which headers gave it away | From a web page, call your own server, and replace the key. From Node.js, see [the fix](/storefront/errors#secret-key-refused-as-a-browser) |
+| 403 | `API_KEY_ROUTE_NOT_ALLOWED` | The route takes no API key | Use only the routes in the API reference |
+| 403 | `API_KEY_SCOPE_REQUIRED` | Paying from your wallet with a key that may not (`details.scope`) | Turn on [Wallet payments](/get-started/api-keys#wallet-payments-walletspend), or use `CHECKOUT` |
+| 429 | `RATE_LIMITED` | Too many requests (`details.limit`, `details.max`) | Wait `details.retryAfterSeconds` |
+| 429 | `QUOTA_EXCEEDED` | The key's quota is used up (`details.quota`) | Wait until `details.quota.resetAt`, or ask support for a larger quota |
+| 503 | `SERVICE_BUSY` | We could not check your key. The problem is on our side | Wait `Retry-After` seconds and try again. Keep the key |
 
-API keys must match: `wsp_(live|staging)_[a-f0-9]{64}`
-
-**Status**: `401 Unauthorized`  
-**Message**: `Invalid API key format`
-
-```json
-{
-    "statusCode": 401,
-    "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/countries",
-    "message": "Invalid API key format"
-}
-```
-
-### Invalid or inactive API key
-
-**Status**: `401 Unauthorized`  
-**Message**: `Invalid API key`
-
-```json
-{
-    "statusCode": 401,
-    "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/countries",
-    "message": "Invalid API key"
-}
-```
-
-## Rate limits / quota
-
-### API quota exceeded
-
-**Status**: `429 Too Many Requests`  
-**Message**: `API quota exceeded`
+A quota refusal carries the numbers:
 
 ```json
 {
     "statusCode": 429,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/some/path",
+    "timestamp": "2026-12-10T10:00:00.000Z",
+    "path": "/api/countries",
     "message": "API quota exceeded",
     "details": {
         "error": "Too Many Requests",
+        "code": "QUOTA_EXCEEDED",
+        "nextStep": "Wait until `quota.resetAt`, or ask support for a larger quota.",
+        "retryAfterSeconds": 3600,
         "quota": {
-            "limit": 123,
+            "limit": 10000,
             "remaining": 0,
-            "resetAt": "2026-01-24T12:34:56.789Z",
-            "resetIn": 42
+            "resetAt": "2026-12-10T11:00:00.000Z",
+            "resetIn": 3600
         }
     }
 }
 ```
 
+**On `/v2/` routes** `code` stays the general one (`UNAUTHENTICATED`, `HTTP_402`, `FORBIDDEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`) and the code from this table is in `details.reason`, beside `details.nextStep`. `API_KEY_ROUTE_NOT_ALLOWED` and `API_KEY_SCOPE_REQUIRED` are in `code` itself.
+
+## A request we could not read
+
+These are checked before the key. Sending the same request again will not help.
+
+| What went wrong | `/api/*` | `/v2/*` |
+| --- | --- | --- |
+| The body is too big: over 5 MB of JSON, or 2 MB of form data | `413 PAYLOAD_TOO_LARGE` | `413 PAYLOAD_TOO_LARGE` |
+| The JSON is broken | `400 VALIDATION_FAILED`, with `details.errors: []` | `400 BAD_REQUEST` |
+| An encoding or character set we do not take | `415 UNSUPPORTED_MEDIA_TYPE` | `415 UNSUPPORTED_MEDIA_TYPE` |
+
 ## Business errors
 
-### Insufficient balance
+### Validation errors
 
-Returned when wallet debit fails (e.g., creating a delivery request).
-
-**Status**: `422 Unprocessable Entity`  
-**Message**: `Insufficient balance`
+A wrong field on `/api/*` is `400 VALIDATION_FAILED`. `details.errors` lists each problem, and `message` holds the same text joined by `; `.
 
 ```json
 {
-    "statusCode": 422,
+    "statusCode": 400,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c93",
     "method": "POST",
-    "timestamp": "2026-01-24T12:34:56.789Z",
+    "timestamp": "2026-12-10T10:00:00.000Z",
     "path": "/api/request",
-    "message": "Insufficient balance"
+    "message": "destinationContactEmail: must be an email; packagesId: each value in packagesId must be a UUID",
+    "details": {
+        "error": "Bad Request",
+        "code": "VALIDATION_FAILED",
+        "errors": [
+            { "field": "destinationContactEmail", "message": "must be an email" },
+            { "field": "packagesId", "message": "each value in packagesId must be a UUID" }
+        ]
+    }
 }
 ```
+
+### Not enough money in the wallet
+
+`402` with `details.code: "INSUFFICIENT_FUNDS"`: your merchant wallet cannot cover the delivery. Nothing is charged. Top up the wallet, or pay with `CHECKOUT`. (This is not `API_BILLING_UNPAID`, which is about paying for your API usage.)
 
 ### Pay on delivery over the limit
 
 Returned by `POST /api/request` when `payOnDelivery` would collect more than one delivery may. API keys get the API limit: USD 10,000 per drop-off by default, compared at the declared value's USD equivalent. Waysdrop can change the limit, so read it from the error. Nothing is created or charged.
 
 **Status**: `422 Unprocessable Entity`  
-**Code**: `details.code` is `POD_UNAVAILABLE`, `details.reason` is `OVER_DROP_LIMIT`, and `details.limitUsd` is the limit as a decimal string.
-
-```json
-{
-    "statusCode": 422,
-    "message": "Pay on delivery is available up to $10000 for one delivery. Lower the amount, or turn off pay on delivery.",
-    "details": {
-        "code": "POD_UNAVAILABLE",
-        "reason": "OVER_DROP_LIMIT",
-        "limitUsd": "10000.00"
-    }
-}
-```
-
-### Payment required
-
-Returned when wallet debit fails for api usage
-
-**Status**: `402 Payment Required`  
-**Message**: `Insufficient wallet balance for API usage`
-
-```json
-{
-    "statusCode": 402,
-    "method": "POST",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/request",
-    "message": "Insufficient wallet balance for API usage"
-}
-```
-
-### Validation errors
-
-Request validation errors are returned as `400 Bad Request` and the message contains a semi-colon separated list.
-
-```json
-{
-    "statusCode": 400,
-    "method": "POST",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/request",
-    "message": "destinationContactEmail: must be an email; packagesId: each value in packagesId must be a UUID"
-}
-```
+**Code**: `details.code` is `POD_UNAVAILABLE`, `details.reason` is `OVER_DROP_LIMIT`, and `details.limitMinor` with `details.currency` is the limit, in the smallest unit of that currency.
 
 ## Success responses
 

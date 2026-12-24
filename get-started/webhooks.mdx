@@ -127,14 +127,23 @@ Subscribe with `enabledEvents` (up to 40 types, or `["*"]` for all). `ping` is o
 | `payment.succeeded`           | `payment`          | A payment succeeded                                        |
 | `payment.failed`              | `payment`          | A payment failed                                           |
 | `payment.refunded`            | `payment`          | A refund was processed                                     |
+| `order.created`               | `order`            | An order reached the store                                 |
+| `order.accepted`              | `order`            | The store accepted it                                      |
+| `order.ready`                 | `order`            | It is ready for the courier or for collection              |
+| `order.declined`              | `order`            | The store declined it                                      |
+| `order.cancelled`             | `order`            | The order was cancelled                                    |
+| `order.completed`             | `order`            | Delivered or collected                                     |
+| `checkout.paid`               | `checkout_session` | A checkout was paid                                        |
+| `checkout.cancelled`          | `checkout_session` | Every order of a checkout was cancelled or declined        |
 | `ping`                        | `ping`             | A test event you requested                                 |
 | `product.updated`             | `product`          | A product of your store is new, changed or off sale        |
 | `product.deleted`             | `product`          | A product of your store was deleted                        |
 | `inventory.updated`           | `inventory`        | What a branch can sell of one item changed                 |
 | `offer.updated`               | `offer`            | An offer started, changed or ended                         |
 | `store.updated`               | `store`            | The store or a branch changed, or lists must be read again |
+| `price_offer.updated`         | `price_offer`      | A price offer at your store was made, answered or used, or it ended |
 
-The store events are hints to read your catalogue again: see [the reload contract](/get-started/storefront#the-reload-contract). An `inventory` object id is `<branchId>:<item id>`, not a UUID.
+The store events are hints to read your catalogue again: see [the reload contract](/storefront/events#the-reload-contract). Full examples of the `order.*`, `checkout.*`, store and price offer events are in [Follow orders and stock with events](/storefront/events). An `inventory` object id is `<branchId>:<item id>`, not a UUID.
 
 If your account is a store, its key also receives `order.*` events for the store's orders. `order.cancelled` is also sent when a pay on delivery order that the buyer refused at the door (or didn't pay) is back with the store or the Waysdrop warehouse. The legacy body then has `canceledBy: "REFUSED_AT_DOOR"` and `refusalReason` (`REFUSED` or `DID_NOT_PAY`); a v2 event has the earlier status in `data.previous.status`. Nothing is sent at the refusal itself, only once the goods are back.
 

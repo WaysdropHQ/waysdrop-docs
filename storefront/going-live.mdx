@@ -1,0 +1,77 @@
+---
+title: "Going live"
+description: "The checklist before real shoppers arrive, SDK versions, and what changed"
+---
+
+## Checklist
+
+**Keys and addresses**
+
+- [ ] A **live** key pair, made with the account that owns the live store.
+- [ ] The secret key is only on your server: not in the browser, an app, or your code repository.
+- [ ] Your live website's `https` address is in the public key's allowed origins, with `www` too if you use it.
+- [ ] The API address is `https://api.waysdrop.com`. (The SDKs choose it from the key.)
+- [ ] The store and product ids are the **live** ones. Staging ids do not exist on live.
+
+**Store**
+
+- [ ] The store has opening hours, a support contact and a return policy. All three show on your website.
+- [ ] Products have a weight, pictures and stock. New products start at 0.
+- [ ] If you send products: Waysdrop has allowed your picture host on live.
+- [ ] Your team knows to accept orders in the Waysdrop app. An order nobody accepts is cancelled.
+- [ ] There is money in the store wallet, if you book returns, and in your account wallet for API usage.
+
+**Checkout**
+
+- [ ] You save the idempotency key and the checkout **before** you place the order.
+- [ ] A retry uses the same key.
+- [ ] `TOTAL_CHANGED` shows the new total and asks again.
+- [ ] Your return page reads the order, and never trusts the address alone.
+- [ ] You save every `orderId`.
+- [ ] A discount code the quote refused is left out of the order.
+- [ ] A `503` is tried again after `Retry-After`, with the same idempotency key.
+- [ ] A shopper whose token ran out can sign in again without losing the bag.
+- [ ] You send `shopperIp`, taken from a header your own proxy sets.
+
+**Events**
+
+- [ ] A **live** endpoint exists, with its own secret.
+- [ ] You check the signature on the raw body, and answer within 10 seconds.
+- [ ] The same event twice does nothing the second time.
+- [ ] `order.*` events for orders you did not place are ignored (`source` helps).
+- [ ] After downtime, you [catch up with the order list](/storefront/payment#catch-up-after-an-outage).
+- [ ] Receipts use `charge`, not the dollar amounts of an event.
+- [ ] You did a full read of products, stock and offers.
+
+**Try these on staging first**
+
+- [ ] Pay an order. Cancel a payment. Leave one unpaid for 30 minutes.
+- [ ] Buy the last item in two windows at once: one gets `INSUFFICIENT_STOCK`.
+- [ ] Change a price between the quote and the order: you get `TOTAL_CHANGED`.
+- [ ] Send the same order twice with one key: you get one order.
+- [ ] Decline an order in the Waysdrop app, and see how your order page shows the refund.
+
+**Then:** place one small real order on live, pay it, have it delivered, and check it in your own system.
+
+## SDK versions
+
+| SDK | Storefront API | Webhook check (`…EventV2`) | Price offers | Published now |
+| --- | --- | --- | --- | --- |
+| Node.js `@waysdrop/sdk` | 2.2.0 | 2.3.0 | 2.5.0 | 2.2.0 |
+| Python `waysdrop` | 2.2.0 | 2.3.0 | 2.5.0 | 2.3.0 |
+| Go `waysdrop-go-sdk/v2` | 2.2.0 | 2.3.0 | 2.5.0 | 2.3.0 |
+| Rust `waysdrop` | 2.2.0 | 2.3.0 | 2.5.0 | 2.3.0 |
+| Dart `waysdrop` | 2.2.0 | 2.3.0 | 2.5.0 | 2.1.0: no Storefront API yet |
+| PHP `waysdrop/sdk` | 2.2.0 | 2.3.0 | 2.5.0 | Not on Packagist yet |
+
+A number is the first version that has it. **Where "Published now" is lower, the example on these pages does not work yet**: use the cURL example, or your own HTTP client, until that version is out.
+
+## What changed
+
+| Date | Change |
+| --- | --- |
+| 2026-12-24 | [List your orders](/storefront/payment#list-your-orders), with `updatedSince`. [Sell from a branch](/storefront/catalogue#sell-from-a-branch) with its own ids. A shopper stays signed in while shopping (2 hours at most), and you can [sign them out](/storefront/sign-in#sign-the-shopper-out); shoppers signed in before this sign in again once. `checkoutId` and `paymentReference` on orders. [Events](/storefront/events#what-an-order-event-tells-you) carry `charge`, `source` and the order routes' names. [Every refused key, limit and field has a code](/storefront/errors) |
+| 2026-12-23 | Price offers: the `price-offers` routes, `takesPriceOffers` on products, `priceOfferId` in a bag, `price_offer.updated` |
+| 2026-12-21 | The Storefront API, with `closedUntil` on stores, branches and quotes: when a store on holiday is back |
+
+New fields and new values can be added at any time without notice, so ignore what you do not know. A change that could break your website is announced first.

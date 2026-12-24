@@ -1,0 +1,303 @@
+---
+title: "Payment and order status"
+description: "Know when an order is paid, and what every state means"
+---
+
+After you send the shopper to `paymentUrl`, one of three things happens:
+
+| What the shopper does | Where they go | What the order becomes |
+| --- | --- | --- |
+| Pays | `returnUrl` with `?ref=<payment reference>` added | `payment: PAID` |
+| Presses cancel | `cancelUrl` with `?ref=…` added | Still `PENDING`: they can pay until `payBefore` |
+| Closes the page | Nowhere | Still `PENDING`, then cancelled |
+
+Your own query parameters stay: `https://shop.example/checkout/done?checkout=8812` comes back as `…?checkout=8812&ref=…`. Put your checkout id there, so you know which checkout it is. With some payment providers there is no cancel link: `cancelUrlUsed: false` in the order answer tells you.
+
+<Warning>
+**Coming back to `returnUrl` is not proof of payment.** Anyone can open that address. Always ask Waysdrop before you say "paid".
+</Warning>
+
+## Read an order
+
+<CodeGroup>
+
+```bash cURL
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders/0193b2f4-0000-7000-8000-00000000e001" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+```typescript Node.js
+const order = await sf.orders.get(storeId, orderId); // no shopper token: your server is asking
+if (order.payment === "PAID") {
+    // show "Thank you"
+} else if (order.payment === "PENDING") {
+    // not paid yet: show a "Pay now" link to order.paymentUrl until order.payBefore
+}
+```
+
+```python Python
+order = sf.orders.get(store_id, order_id)  # no shopper token: your server is asking
+if order["payment"] == "PAID":
+    pass  # show "Thank you"
+elif order["payment"] == "PENDING":
+    pass  # show a "Pay now" link to order["paymentUrl"] until order["payBefore"]
+```
+
+```go Go
+// no shopper token: your server is asking
+order, err := sf.Orders.Get(storeID, orderID, waysdrop.StorefrontCallOptions{})
+if err != nil {
+    return err
+}
+switch order.Payment {
+case "PAID":
+    // show "Thank you"
+case "PENDING":
+    // show a "Pay now" link to *order.PaymentURL until *order.PayBefore
+}
+```
+
+```php PHP
+$order = $sf->orders->get($storeId, $orderId); // no shopper token: your server is asking
+if ($order['payment'] === 'PAID') {
+    // show "Thank you"
+} elseif ($order['payment'] === 'PENDING') {
+    // show a "Pay now" link to $order['paymentUrl'] until $order['payBefore']
+}
+```
+
+```rust Rust
+let order = sf.orders().get(&store_id, &order_id, None).await?; // no shopper token: your server is asking
+match order.summary.payment.as_str() {
+    "PAID" => { /* show "Thank you" */ }
+    "PENDING" => { /* show a "Pay now" link to order.payment_url until order.pay_before */ }
+    _ => {}
+}
+```
+
+```dart Dart
+final order = await sf.orders.get(storeId, orderId); // no shopper token: your server is asking
+if (order.summary.payment == 'PAID') {
+  // show "Thank you"
+} else if (order.summary.payment == 'PENDING') {
+  // show a "Pay now" link to order.paymentUrl until order.payBefore
+}
+```
+
+</CodeGroup>
+
+{/* contract: getStorefrontOrder */}
+```json
+{
+    "success": true,
+    "message": "Order",
+    "data": {
+        "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+        "orderNumber": "ORD-100045",
+        "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+        "branchName": "Example Store",
+        "status": "CONFIRMED",
+        "method": "DELIVERY",
+        "placedAt": "2026-12-10T10:00:00.000Z",
+        "total": { "amountMinor": "1550000", "currency": "NGN" },
+        "payment": "PAID",
+        "preparation": "PREPARING",
+        "deliveryStatus": "ASSIGNING",
+        "items": [
+            {
+                "orderItemId": "0193b2f4-0000-7000-8000-00000000e101",
+                "productId": "0193b2f4-0000-7000-8000-00000000e201",
+                "variantId": "0193b2f4-0000-7000-8000-00000000e301",
+                "name": "Cotton Boxers",
+                "quantity": 1,
+                "gift": false,
+                "priceSource": "LIST",
+                "priceOfferId": null,
+                "total": { "amountMinor": "1250000", "currency": "NGN" }
+            }
+        ],
+        "totals": {
+            "total": { "amountMinor": "1550000", "currency": "NGN" },
+            "dueOnDelivery": { "amountMinor": "0", "currency": "NGN" }
+        },
+        "paymentUrl": null,
+        "payBefore": null,
+        "trackingUrl": "https://waysdrop.com/track-package/WD-ORD-2M4N8P",
+        "proofOfDelivery": { "step": "NOT_YET", "completedAt": null },
+        "pickup": null,
+        "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+        "paymentReference": "PAY-0001"
+    }
+}
+```
+
+<Accordion title="Every field">
+
+**One order**
+
+All the fields of an order in a list, and:
+
+| Field | Meaning |
+| --- | --- |
+| `preparation`<br />`PREPARING`, `READY_FOR_PICKUP` or null | What the store is doing with it; null before it starts. |
+| `deliveryStatus`<br />text or null | Where the courier is. null before there is a delivery. |
+| `items`<br />list of object | What was bought. |
+| `items[].orderItemId`<br />UUID | Use it to return the item. |
+| `items[].productId`<br />UUID or null | null when the product no longer exists. |
+| `items[].variantId`<br />UUID or null | null for a product without variants. |
+| `items[].name`<br />text | The product's name. |
+| `items[].quantity`<br />whole number | How many. |
+| `items[].gift`<br />true or false | true: a free gift an offer added. |
+| `items[].priceSource`<br />`LIST`, `OFFER`, `PRICE_OFFER` | What set a line's price: the store's price, a promotion (deal, offer or gift), or a price offer the shopper agreed. |
+| `items[].priceOfferId`<br />UUID or null | The price offer it was sold at. null when it was not. |
+| `items[].total`<br />money or null | After discounts; null on an order from before exact amounts. |
+| `totals`<br />object | In the currency the shopper was charged in. |
+| `totals.total`<br />money | What this order costs in all. |
+| `totals.dueOnDelivery`<br />money | The part paid at the door. |
+| `paymentUrl`<br />text or null | Only while `payment` is `PENDING`. |
+| `payBefore`<br />date-time or null | Only while `payment` is `PENDING`: unpaid by then, the order is cancelled. |
+| `trackingUrl`<br />text or null | A page that shows where the delivery is. null for a pickup. |
+| `proofOfDelivery`<br />object | The handover. The code itself is never in this API: the shopper gets it from Waysdrop. |
+| `proofOfDelivery.step`<br />`NOT_YET`, `CODE_NEEDED`, `DONE`, `NOT_NEEDED` | `NOT_YET`: nothing to do. `CODE_NEEDED`: at the handover the shopper gives their Waysdrop code. `DONE`: handed over. `NOT_NEEDED`: the order was cancelled or declined. |
+| `proofOfDelivery.completedAt`<br />date-time or null | When it was handed over. null until then. |
+| `pickup`<br />object or null | Only for a pickup; null for a delivery. |
+| `pickup.location`<br />object or null | Where to collect it. |
+| `pickup.readyAt`<br />date-time or null | Since when it can be collected. null: not ready yet. |
+| `pickup.collectBy`<br />date-time or null | The last moment to collect it. |
+| `pickup.expired`<br />true or false | true: it was not collected in time. |
+| `checkoutId`<br />UUID or null | The payment this order belongs to: orders paid together share it, and the webhooks carry it. null on an older order. |
+| `paymentReference`<br />text or null | The `ref` your return page gets. null on an older order. |
+
+**Order in a list**
+
+| Field | Meaning |
+| --- | --- |
+| `orderId`<br />UUID | Save it with your own records. Lost one? [List your orders](#list-your-orders). |
+| `orderNumber`<br />text | The number to show people. |
+| `branchId`<br />UUID | The store or branch that sells it. |
+| `branchName`<br />text or null | The store's or branch's name. |
+| `status`<br />`PENDING_PAYMENT`, `PENDING`, `CONFIRMED`, `PROCESSING`, `COMPLETED`, `DECLINED`, `CANCELLED` | `PENDING_PAYMENT`: placed, not paid. `PENDING`: waiting for the store to accept. `CONFIRMED`: accepted. `PROCESSING`: a courier took the delivery. `COMPLETED`: delivered or collected. `DECLINED`: the store said no. `CANCELLED`: ended before the handover. Handle unknown values. |
+| `method`<br />`DELIVERY`, `PICKUP` | `DELIVERY`: a courier brings it. `PICKUP`: the shopper collects it. |
+| `placedAt`<br />date-time | When it was placed. |
+| `total`<br />money | What the shopper pays for this order, in the currency they were charged in. |
+| `payment`<br />`PENDING`, `PAID`, `PAY_ON_DELIVERY`, `NOT_PAID`, `REFUNDING`, `REFUNDED` | `PENDING`: not paid; send the shopper to `paymentUrl` before `payBefore`. `PAID`: paid; a refund for returned items does not change it. `PAY_ON_DELIVERY`: nothing was due online; it stays this value even when the order ends, so read `status` too. `NOT_PAID`: ended without a payment; nothing to refund. `REFUNDING`: the order ended after it was paid, and the refund is on its way. `REFUNDED`: every refund of the ended order is done. |
+
+</Accordion>
+
+**With or without a shopper token?**
+
+- **Without:** your server is asking. You can read orders placed through your account's API keys.
+- **With:** the shopper is asking. They can read their own orders at your store, also those from the Waysdrop app.
+
+Use the token when you show an order page to a shopper. Otherwise someone could read another person's order by changing the id in your page address.
+
+### On your return page
+
+1. Find the checkout from your own query parameter.
+2. Read its orders.
+3. `PAID`: show "Thank you". `PENDING`: show "We are checking your payment" and read again every few seconds, for about a minute. Then show a "Pay now" link to `paymentUrl`.
+4. Let [`checkout.paid`](/storefront/events#checkout-events) do the real work (your own emails, your bookkeeping). It arrives even if the shopper closed the page.
+
+**Stock is held for 30 minutes**, until `payBefore`. An order not paid by then is cancelled and its stock goes back on sale. If the shopper wants to try later, start again with a new quote and a new key.
+
+## List your orders
+
+`GET /api/stores/{storeId}/orders` gives the orders of the store and its branches that were placed through **your account's API keys**, newest first. It needs no shopper token and says nothing about the shopper. Orders placed in the Waysdrop app are not in it. It works while the store cannot trade.
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders?limit=20" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+{/* contract: listStorefrontOrders */}
+```json
+{
+    "success": true,
+    "message": "Orders",
+    "data": {
+        "items": [
+            {
+                "orderId": "0193b2f4-0000-7000-8000-00000000e001",
+                "orderNumber": "ORD-100045",
+                "branchId": "0193b2f4-0000-7000-8000-00000000b001",
+                "branchName": "Example Store",
+                "status": "CONFIRMED",
+                "method": "DELIVERY",
+                "placedAt": "2026-12-10T10:00:00.000Z",
+                "total": { "amountMinor": "1550000", "currency": "NGN" },
+                "payment": "PAID",
+                "checkoutId": "0193b2f4-0000-7000-8000-00000000d001",
+                "paymentReference": "PAY-0001",
+                "updatedAt": "2026-12-10T10:04:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+Each order has the [fields of an order in a list](#read-an-order), and `updatedAt`: the last change to the order, its delivery or its refund. Pages work like [every list](/storefront/basics#lists).
+
+### Catch up after an outage
+
+Events tell you about changes as they happen. If your server or your webhook address was down, ask what changed:
+
+```bash
+curl "$WAYSDROP_API/api/stores/$WAYSDROP_STORE_ID/orders?updatedSince=2026-12-10T09:00:00.000Z&limit=50" \
+  -H "api-key: $WAYSDROP_SECRET_KEY"
+```
+
+1. Take the time your last complete read **started**, and go back a minute, for clocks that differ.
+2. Read every page: send `cursor=<nextCursor>` with the same `updatedSince`, until `nextCursor` is `null`.
+3. An order can come twice. Replace what you saved, keyed on `orderId`.
+4. For the items or the delivery state, [read the order](#read-an-order).
+5. Save the time this read started, for next time.
+
+## What `payment` means
+
+| `payment` | Meaning | What to show or do |
+| --- | --- | --- |
+| `PENDING` | Not paid yet | A "Pay now" link to `paymentUrl`, until `payBefore` |
+| `PAID` | Paid | Thank you. It stays `PAID` after a refund for returned items |
+| `PAY_ON_DELIVERY` | Nothing was due online: the shopper pays at the door | "Pay on delivery". Read `status` too: it keeps this value when the order is cancelled |
+| `NOT_PAID` | The order ended and was never paid | "Not paid". No refund is needed |
+| `REFUNDING` | The order ended after payment, and the money is going back | "Refund on its way" |
+| `REFUNDED` | The money is back | "Refunded" |
+
+**Where does a refund go?** To the shopper's **Waysdrop wallet**, not to their card or bank account. They can use it in the Waysdrop app. The one exception is a card paid through Stripe: that goes back to the card. Say this on your refund page, because shoppers will ask.
+
+## What `status` means
+
+```text
+PENDING_PAYMENT → PENDING → CONFIRMED → PROCESSING → COMPLETED
+       ↓             ↓           ↓
+   CANCELLED     DECLINED    CANCELLED
+```
+
+| `status` | Meaning | What to show |
+| --- | --- | --- |
+| `PENDING_PAYMENT` | Placed, not paid | "Waiting for payment" |
+| `PENDING` | Paid. Waiting for the store to accept. Your team does this in the Waysdrop app | "Order received" |
+| `CONFIRMED` | The store accepted it | "Being prepared" |
+| `PROCESSING` | A courier took the delivery | "A courier is on the job". `trackingUrl` shows where it is |
+| `COMPLETED` | Delivered or collected | "Delivered" |
+| `DECLINED` | The store said no. The money goes back | "The store could not take this order" and the `payment` state |
+| `CANCELLED` | Ended by the shopper, the store or Waysdrop, or not paid in time | "Cancelled" and the `payment` state |
+
+More detail, when you want it:
+
+- **`preparation`**: `PREPARING`, then `READY_FOR_PICKUP`. `null` before the store starts.
+- **`deliveryStatus`**: where the courier is.
+- **`trackingUrl`**: a Waysdrop page you can link to. `null` for a pickup.
+- **`pickup`**: where to collect, since when it is ready, and the last moment (`collectBy`).
+
+### The handover code
+
+When `proofOfDelivery.step` is `CODE_NEEDED`, the shopper must give a code to the courier (or to the store, for a pickup). **Waysdrop gives the code to the shopper. It is never in this API**, so do not build a box for it. Show a line such as "Have your Waysdrop code ready".
+
+| `step` | Meaning |
+| --- | --- |
+| `NOT_YET` | Not at the handover yet |
+| `CODE_NEEDED` | The shopper needs their code now |
+| `DONE` | Handed over |
+| `NOT_NEEDED` | The order was cancelled or declined |

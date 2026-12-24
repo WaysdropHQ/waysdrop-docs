@@ -29,11 +29,18 @@ API keys must match this format:
 
 - `wsp_live_<64 hex chars>` or `wsp_staging_<64 hex chars>`
 
-If the header is missing or malformed, the request returns `401 Unauthorized`.
+A missing or malformed key is `401`, and `details.code` says which. See [API key errors](/get-started/errors#api-key-errors).
 
-### Client-side usage (`serverOnly`)
+### Secret and public keys
 
-Each key has a **`serverOnly`** setting (default `true`). When enabled, browser requests are blocked — use server-to-server calls only. Disable `serverOnly` on a key if you need to call the API from a frontend (e.g. checkout or pricing from your web app).
+Creating a key gives you a pair:
+
+- **Secret key** (`wsp_live_…`, `wsp_staging_…`): for your server only. A request that looks like a browser (an `Origin` or `Referer` header, a `Sec-Fetch-…` header, or a browser's name in `User-Agent`) is refused with `403 SECRET_KEY_IN_BROWSER`. No setting changes this.
+- **Public key** (`wsp_pub_live_…`, `wsp_pub_staging_…`): for web pages, on the [browser-safe routes](/get-started/sdks#public-api-keys-browser--widgets) only. Limit it to your own website with **Allowed browser origins** in the dashboard.
+
+**Node.js 18 and later:** the built-in `fetch` adds a `Sec-Fetch-Mode` header by itself, so a secret key is refused. Use another HTTP client, as shown in [Secret key refused as a browser](/storefront/errors#secret-key-refused-as-a-browser).
+
+The allowed origins also decide where a shopper may be sent back to after paying on the [Storefront API](/storefront/orders#return-addresses). There, an empty list allows **no** address.
 
 ## Wallet payments (`wallet:spend`)
 
@@ -51,7 +58,7 @@ On **staging**, you can fund your wallet in the dev mobile app using this test c
 
 ```text
 Card number: 4084 0840 8408 4081
-Expiry: 11/26
+Expiry: any date in the future
 CVV: 408
 ```
 
@@ -59,43 +66,7 @@ On **live**, fund your wallet using a real card or a dedicated virtual account f
 
 ## Error responses
 
-All errors use the standard envelope described in [Errors](/get-started/errors).
-
-### Missing API key
-
-```json
-{
-    "statusCode": 401,
-    "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/countries",
-    "message": "API key is required"
-}
-```
-
-### Invalid API key format
-
-```json
-{
-    "statusCode": 401,
-    "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/countries",
-    "message": "Invalid API key format"
-}
-```
-
-### Rate limit / quota exceeded
-
-```json
-{
-    "statusCode": 429,
-    "method": "GET",
-    "timestamp": "2026-01-24T12:34:56.789Z",
-    "path": "/api/countries",
-    "message": "API quota exceeded"
-}
-```
+All errors use the standard envelope described in [Errors](/get-started/errors). When a key is refused, `details.code` says why and `details.nextStep` what to do. [Every key error](/get-started/errors#api-key-errors).
 
 ## Notes
 
