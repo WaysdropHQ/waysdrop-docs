@@ -228,7 +228,7 @@ curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000
 | --- | --- | --- |
 | `jobs:run` | 30 a minute per key and rider | nothing more |
 
-At a pickup the **rider shows** a code, and the person handing over scans or types it on their side. That finishes the pickup. You send nothing: wait for the `job.changed` webhook, or call `getJob` every 5 seconds until the stop is `COMPLETED`. In a practice job, play `sender_confirms_pickup`.
+At a pickup the **rider shows** a code, and the person handing over scans or types it on their side. That finishes the pickup. You send nothing: wait for the `job.changed` webhook, or read `listJobs` every 5 seconds until the stop is `COMPLETED` (one read covers all your running jobs). Don't loop on `getJob`: each read with customer details counts against `jobDetailReadsPerDay`. In a practice job, play `sender_confirms_pickup`.
 
 Show it on that rider's screen only. Don't store it, log it or send it to the sender. The answer is never cached. The first call may also send the pickup contact their link to confirm.
 
@@ -553,8 +553,7 @@ curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000
                     "kind": "DROPOFF",
                     "status": "ARRIVED",
                     "actions": [
-                        "COMPLETE",
-                        "FAIL"
+                        "COMPLETE"
                     ]
                 }
             ]

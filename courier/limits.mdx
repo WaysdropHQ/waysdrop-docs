@@ -9,7 +9,7 @@ description: "How many calls you can make, the headers that tell you, and what t
 | --- | --- |
 | One key | 300 calls a minute; a test key 60 |
 | All keys of your company | 600 calls a minute |
-| One internet address | 600 calls a minute |
+| One internet address, each call | 600 a minute, counted before the key is read |
 | Calls with a key we do not accept (wrong, revoked or expired) | 30 in 10 minutes from one address |
 | Positions | 3,000 a minute, 1 to 100 in one call |
 | Invitations | 20 a day |
@@ -18,6 +18,8 @@ description: "How many calls you can make, the headers that tell you, and what t
 | Practice jobs | 50 a day |
 
 Every call with a good key counts, also a failed one and a repeat. Test and live are counted apart.
+
+The two limits for an internet address count whatever key is sent from it. They answer with `details.limit` `requests_per_ip` or `refused_keys_per_address`. After 30 refused keys, the next refused one gets `429` instead of `401`; good keys from that address still work.
 
 ## Per call
 

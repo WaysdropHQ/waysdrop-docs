@@ -63,7 +63,7 @@ The company, this key and the limits.
 | `key.scopes` | array of [CourierScope](/api-reference/courier/objects#courierscope) | Yes | What it may do. |
 | `key.expiresAt` | string (date-time) or null | Yes | When it stops working. Null: never. |
 | `livemode` | boolean | Yes | False with a test key, true with a live one. |
-| `liveAccess` | `NOT_REQUESTED`, `REQUESTED`, `APPROVED` | Yes | `NOT_REQUESTED`: the owner has not asked for live access. `REQUESTED`: Waysdrop is checking the company. `APPROVED`: the owner can make live keys. |
+| `liveAccess` | `NOT_REQUESTED`, `REQUESTED`, `APPROVED` | Yes | `NOT_REQUESTED`: the owner has not asked for live access, or Waysdrop said no (the courier website shows why, and the owner can ask again). `REQUESTED`: Waysdrop is checking the company. `APPROVED`: the owner can make live keys. There are no other values. A company that is paused, suspended, switched off or closed gets 403 `COMPANY_NOT_ACTIVE` on every call, this one included, with test and live keys. An approved company that is no longer verified gets the same 403 with a live key, while a test key still answers `APPROVED`. |
 | `limits` | object | Yes | The limits in force now. See "Limits" at the top. |
 | `limits.requestsPerMinute` | integer | Yes | Calls with this key. |
 | `limits.companyRequestsPerMinute` | integer | Yes | Calls with all keys of the company in this mode. |

@@ -41,7 +41,7 @@ An id that is not yours answers `404`, the same as one that does not exist.
 | 403 | `API_KEY_SCOPE_REQUIRED` | The key lacks a permission (`details.scope`) | The owner adds it under API on the courier website |
 | 403 | `API_KEY_IP_NOT_ALLOWED` | The call came from an address not on the key's list | The owner adds the address, or removes the list |
 | 403 | `SECRET_KEY_IN_BROWSER` | The call came from a web page, where anyone can copy the key | Call from your server, and replace this key |
-| 403 | `COMPANY_NOT_ACTIVE` | The company is suspended, closed, paused or no longer verified | The owner contacts Waysdrop support |
+| 403 | `COMPANY_NOT_ACTIVE` | The company is paused, suspended, closed or, for a live key, no longer verified | The owner contacts Waysdrop support |
 
 ## Your request and retries
 
