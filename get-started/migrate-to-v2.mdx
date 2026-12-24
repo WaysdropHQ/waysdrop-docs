@@ -392,45 +392,46 @@ None of these changes a route or a field name, but each can change what your cod
 
 ## 10. Upgrade the SDK
 
-SDK **2.2.0** matches API 3.1.0. The changes since 1.x are:
+SDK **2.5.0** matches API 3.1.0. The changes since 1.x are:
 
 - **Package `size` is gone** and `weight { value, unit }` is required on create (2.0.0).
 - **Multi-stop** methods, the `RecipientPhoneRequired` error, typed errors with the API's `code`, `field` and `reason`, and minor-unit money helpers (2.1.0).
 - **Storefront API** as `client.storefront`, with the shopper token passed per call (2.2.0).
+- **v2 webhooks:** `constructWebhookEventV2` checks the `Waysdrop-Signature` header and returns the event (2.3.0). See [Check the signature](/storefront/events#2-check-the-signature).
+- **Safe retries** on the single-delivery create, with an optional idempotency key (2.4.0).
+- **Courier API**, for courier companies, and **price offers** in the Storefront API (2.5.0).
 - **Types match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is `INTER_CITY | INTER_STATE | INTER_REGION | INTER_COUNTRY | INTER_CONTINENT`; `DeliveryStatus` has the 13 values; the list answer holds the summary items (`engine`, `stopCount`) rather than full details. Re-compile and fix what the compiler finds.
-- **Webhook helpers are legacy only.** `verifySignature` and `parseWebhook` check `x-waysdrop-signature` against your API key. No SDK verifies the v2 `Waysdrop-Signature` header yet: use the code in [Webhooks](/get-started/webhooks#verify-the-signature) for v2 endpoints.
+- **`verifySignature` and `parseWebhook` are for legacy webhooks only.** They check `x-waysdrop-signature` against your API key. For v2 endpoints use `constructWebhookEventV2`.
 
 <Note>
-SDK 2.2.0 is on npm, PyPI, crates.io and the Go module proxy. PHP: install from the GitHub tag until it is on Packagist. Flutter: coming to pub.dev.
+SDK 2.5.0 is on npm, PyPI, crates.io, pub.dev, Packagist and the Go module proxy.
 </Note>
 
 <CodeGroup>
 
 ```bash Node.js
-npm install @waysdrop/sdk@^2.2.0
+npm install @waysdrop/sdk@^2.5.0
 ```
 
 ```bash Python
-pip install "waysdrop>=2.2.0"
+pip install "waysdrop>=2.5.0"
 ```
 
 ```bash Go
 # The module path changed: it now ends in /v2.
-go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.2.0
+go get github.com/WaysdropHQ/waysdrop-go-sdk/v2@v2.5.0
 ```
 
 ```bash PHP
-# Not on Packagist yet: install from the v2.2.0 tag of the GitHub repository
-composer require waysdrop/sdk:^2.2
+composer require waysdrop/sdk:^2.5
 ```
 
 ```bash Rust
-cargo add waysdrop@2.2
+cargo add waysdrop@2.5
 ```
 
 ```bash Dart
-# Coming to pub.dev; 2.1.0 is the latest there for now
-dart pub add waysdrop:^2.2.0
+dart pub add waysdrop:^2.5.0
 ```
 
 </CodeGroup>
