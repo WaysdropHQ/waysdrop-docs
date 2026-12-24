@@ -99,7 +99,7 @@ Some requests have `customerPaysAfterAccept: true`. Accepting them agrees the pr
 | Then | You get | What to do |
 | --- | --- | --- |
 | They pay | `job.assigned` | The job is yours. Send the rider |
-| They do not | `job.changed` with `PAYMENT_MISSED` | The request opens again. The rider who accepted **can't** accept it again, not even at a higher price. Another rider of yours can, while `GET /api/courier/jobs/{jobId}` lists them in `offers`. If the event's `expiresAt` is `null`, none can: no other event follows |
+| They do not | `job.changed` with `PAYMENT_MISSED` | The request opens again. The rider who accepted **can't** accept it again, not even at a higher price. Another rider of yours can, while `GET /api/courier/jobs/{jobId}` lists them in `offers`. If the event's `expiresAt` is `null`, none can: don't wait for another event |
 | They do not, a second time | `job.request_closed` | The job is cancelled |
 
 While one of yours waits, the request shows `waitingForPayment` (`riderId`, `payBy`). `payBy` can move a little later. If `GET /api/courier/jobs/{jobId}` answers `JOB_NOT_FOUND`, none of your riders can take it any more.
