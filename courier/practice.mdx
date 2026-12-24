@@ -1,0 +1,90 @@
+---
+title: "Practice mode"
+description: "Run every scenario alone with a test key: made-up jobs, two invented riders, and events you control"
+---
+
+With a `wsc_test_` key you get **practice jobs**: two invented riders and their vehicles, made-up addresses and codes. Nobody is rung and no money moves. The same calls work as for real jobs, so the only change at go-live is the key.
+
+A live key gets `403` `TEST_KEY_REQUIRED` on the practice calls.
+
+## Make a practice job
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/practice/jobs \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"scenario": "three_drops"}'
+```
+
+| `scenario` | What happens in it |
+| --- | --- |
+| `simple` | One pickup, one drop-off |
+| `three_drops` | One pickup, three drop-offs |
+| `pay_on_delivery` | The receiver pays before you hand over |
+| `price_offer` | The customer pays only after you accept, so accept answers `PENDING_PAYMENT` |
+| `return` | The drop-off fails and the goods go back |
+
+You can make 50 a day. Practice jobs are deleted after 7 days.
+
+## The practice part
+
+Every practice request and job has a `practice` object:
+
+{/* contract: PracticeHelp */}
+```json
+{ "dropoffCode": "1234", "wrongCode": "0000", "standHere": { "lat": 6.6018, "lon": 3.3515 }, "standTooFar": { "lat": 6.7018, "lon": 3.3515 } }
+```
+
+| Field | Use it as |
+| --- | --- |
+| `standHere` | The `location` of `arrive`, `complete` and `fail`. It moves to the current stop, so read the job again after each stop |
+| `standTooFar` | A `location` that gets `TOO_FAR_FROM_STOP` |
+| `dropoffCode` | The `code` that finishes a drop-off or return |
+| `wrongCode` | A code that gets `CODE_INVALID`; five times `CODE_LOCKED` (for 60 seconds) |
+
+Waits are seconds in practice (the 5 minutes before failing, the last wait), and minutes in real life.
+
+## Events
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7000-8000-00000000d001/events" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"event": "sender_confirms_pickup"}'
+```
+
+| `event` | Who does what | When it fits |
+| --- | --- | --- |
+| `sender_confirms_pickup` | The sender confirms the rider's code | After the rider arrived at the pickup |
+| `receiver_pays` | The receiver pays | In a `pay_on_delivery` job, once the goods are collected |
+| `customer_pays` | The customer pays | In a `price_offer` job you accepted |
+| `customer_misses_payment` | The customer does not pay in time. The request opens again, but the rider who accepted can't accept it again; the second time the job is cancelled | Same |
+| `customer_changes_address` | A drop-off moves | While the job runs |
+| `customer_cancels` | The customer cancels (you get `job.cancelled`) | While the job runs |
+| `another_courier_accepts` | Someone else takes the request | While it is a request |
+| `request_expires` | Nobody answered in time | While it is a request |
+
+An event that does not fit the job's state answers `PRACTICE_EVENT_NOT_POSSIBLE`: read the job and pick another.
+
+## See the events
+
+```bash
+curl https://api.waysdrop.com/api/courier/practice/events \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+The last 100 events of your practice jobs, newest first: exactly what a test [webhook address](/courier/webhooks) gets.
+
+## Make things go wrong
+
+| To see | Do this |
+| --- | --- |
+| `TOO_FAR_FROM_STOP` | Arrive with `practice.standTooFar` |
+| `CODE_INVALID`, then `CODE_LOCKED` | Complete with `practice.wrongCode`, five times |
+| `OFFER_NOT_FOUND` | Play `another_courier_accepts`, then accept |
+| `PENDING_PAYMENT`, then the request opening again | A `price_offer` job: accept, then play `customer_misses_payment`, and use another rider from `offers` |
+| A return | A `return` scenario: arrive, then fail the drop-off |
+| `job.cancelled` | Play `customer_cancels` |
+| `POD_UNPAID` | A `pay_on_delivery` job: complete before playing `receiver_pays` |

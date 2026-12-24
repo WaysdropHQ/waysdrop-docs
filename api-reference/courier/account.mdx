@@ -1,0 +1,80 @@
+---
+title: "Courier API: Account"
+description: "Check your key"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Your company, your key and its limits.
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/courier/me` | [Check your key](#check-your-key) |
+
+## Check your key
+
+**`GET /api/courier/me`** · operation `getCourierAccount`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| Any key | 60 a minute per key | nothing more |
+
+Make this call first. It proves the key works and shows your company, what the key may do and the limits in force.
+
+**Permission:** none; any courier key.
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/me" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [CourierAccount](/api-reference/courier/objects#courieraccount).
+
+{/* contract: getCourierAccount */}
+```json
+{
+    "success": true,
+    "message": "Account",
+    "data": {
+        "company": {
+            "id": "0193b2f4-0000-7000-8000-00000000a001",
+            "name": "Swift Riders Ltd"
+        },
+        "key": {
+            "name": "My first key",
+            "hint": "wsc_test_ab12…f9e0",
+            "mode": "test",
+            "scopes": [
+                "jobs:read",
+                "jobs:respond",
+                "jobs:run",
+                "riders:manage",
+                "vehicles:manage",
+                "location:write"
+            ],
+            "expiresAt": null
+        },
+        "livemode": false,
+        "liveAccess": "NOT_REQUESTED",
+        "limits": {
+            "requestsPerMinute": 60,
+            "companyRequestsPerMinute": 600,
+            "positionsPerMinute": 3000,
+            "locationsPerCall": 100,
+            "riderInvitesPerDay": 20,
+            "newVehiclesPerDay": 50,
+            "jobDetailReadsPerDay": 2000,
+            "practiceJobsPerDay": 50
+        }
+    }
+}
+```
+

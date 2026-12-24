@@ -1,0 +1,142 @@
+---
+title: "Why did I get this error?"
+description: "Every error code, what caused it and what to do"
+---
+
+Find the code in `details.code`. `details.nextStep` also says what to do, in words. Switch on the code, never on `message`. New codes can appear: fall back on the HTTP status. Still stuck? Send the `correlationId` to support.
+
+{/* contract: ApiErrorResponse */}
+```json
+{
+    "statusCode": 403,
+    "correlationId": "0f9a6c1e-7b8d-4c2a-9e51-3d2f1a7b6c90",
+    "method": "POST",
+    "timestamp": "2026-12-24T09:30:00.000Z",
+    "path": "/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/arrive",
+    "message": "This key can't do that. It needs the jobs:run permission.",
+    "details": {
+        "code": "API_KEY_SCOPE_REQUIRED",
+        "nextStep": "Ask the company's owner to add jobs:run to this key on the courier website, under API.",
+        "scope": "jobs:run",
+        "keyScopes": ["jobs:read"]
+    }
+}
+```
+
+An id that is not yours answers `404`, the same as one that does not exist.
+
+## Your key and company
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 401 | `API_KEY_MISSING` | No key was sent | Send it in the `api-key` header |
+| 401 | `API_KEY_WRONG_HEADER` | The key was sent in `Authorization` | Move it to `api-key`, and send no `Authorization` header |
+| 401 | `API_KEY_IN_URL` | The key was in the web address, where servers and browsers save it | Replace the key, then send the new one in the header |
+| 401 | `API_KEY_MALFORMED` | Not a whole key: cut short, or with a space or line break in it | Copy it again. `details.expectedLength` and `details.receivedLength` show the difference |
+| 401 | `API_KEY_WRONG_TYPE` | A merchant or store key (`wsp_…`) | Make a courier key on the courier website |
+| 401 | `API_KEY_WRONG_ENVIRONMENT` | The key was made for another Waysdrop system | Check the address and the key |
+| 401 | `API_KEY_INVALID` | We do not know this key | Check it, or make a new one |
+| 401 | `API_KEY_REVOKED` | The key was switched off for good | Make a new one |
+| 401 | `API_KEY_EXPIRED` | The key is past its end date | Make a new one |
+| 403 | `API_KEY_SCOPE_REQUIRED` | The key lacks a permission (`details.scope`) | The owner adds it under API on the courier website |
+| 403 | `API_KEY_IP_NOT_ALLOWED` | The call came from an address not on the key's list | The owner adds the address, or removes the list |
+| 403 | `SECRET_KEY_IN_BROWSER` | The call came from a web page, where anyone can copy the key | Call from your server, and replace this key |
+| 403 | `COMPANY_NOT_ACTIVE` | The company is suspended, closed, paused or no longer verified | The owner contacts Waysdrop support |
+
+## Your request and retries
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 400 | `VALIDATION_FAILED` | A field is missing, wrong or unknown. Also a body that is not valid JSON | Fix each field in `details.errors` |
+| 400 | `INVALID_CURSOR` | The `cursor` is not one we gave for this list | Start again without a cursor |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | A write without an `Idempotency-Key` | Add it, with a new value for each action |
+| 400 | `IDEMPOTENCY_KEY_INVALID` | Wrong format | 1 to 255 letters, digits, `_`, `.`, `:` or `-`. A UUID is best |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different request | Use a new key for a new action |
+| 409 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | The first call with this key is still running | Wait `Retry-After`, then send the same request with the same key |
+| 409 | `IDEMPOTENCY_RESPONSE_UNAVAILABLE` | The action was done, but its answer was not kept | Read the job, rider or vehicle. Do not send it again |
+
+## Limits and our side
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 429 | `RATE_LIMITED` | Too many calls. `details.limit` names the limit | Wait `Retry-After` seconds, then double the wait each time. See [limits](/courier/limits) |
+| 503 | `SERVICE_BUSY` | We cannot take changes for a moment. Reading still works. Nothing was done | Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key` |
+| 500 | `INTERNAL_ERROR` | Something broke on our side | Retry with the same `Idempotency-Key`, more slowly each time. If it stays, send us the `correlationId` |
+
+## Requests and jobs
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 404 | `JOB_NOT_FOUND` | No request or job of yours has this id | Check the id. The request may have ended, or the job left your company |
+| 404 | `OFFER_NOT_FOUND` | This rider has no open offer on the job | Read the request again: another rider may have one. `details.reason` can be `COURIER_BUSY` or `COURIER_UNAVAILABLE` |
+| 409 | `ALREADY_ASSIGNED` | Someone else was first | Drop it. With `details.reason` `PAYMENT_PENDING` the customer of another courier is paying, so it may open again; `UNPAID` means it changed: read it again |
+| 409 | `JOB_NOT_ACTIVE` | The job is over | Nothing to do |
+| 409 | `JOB_ALREADY_COLLECTED` | A package was already collected | Riders hand it over in the app |
+| 409 | `JOB_RIDER_CHANGED` | Another rider has the job now | Read the job, then decide again. `details.riderId` has it, when known |
+| 409 | `TRANSFER_IN_PROGRESS` | Riders are handing the job over in the app | Wait until they finish or cancel it |
+| 409 | `ON_SORTING_ROUTE` | The job goes through a sorting centre | Run it in the Waysdrop app |
+
+## Stops, codes and proofs
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 404 | `STOP_NOT_FOUND` | No such stop, or this rider does not have its job | Read the job: check `riderId` and the stop ids |
+| 409 | `STOP_OUT_OF_ORDER` | Another stop comes first | Work on the job's `nextStopId` |
+| 409 | `STOP_TRANSITION_CONFLICT` | The stop cannot do this now | Read the job and look at the stop's `actions`. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more |
+| 422 | `TOO_FAR_FROM_STOP` | The rider is not at the stop, as far as we can tell | Send a fresh location within 300 m. `details.reason`: `TOO_FAR` (`details.distanceM`) or `NOT_USED` (not trusted) |
+| 400 | `STOPS_INVALID_INPUT` | A value cannot be used here, such as a code on a stop that needs none | Fix the field in `details.field` |
+| 422 | `CODE_INVALID` | The code is missing or wrong | Ask the receiver again. `details.attemptsLeft` tries are left |
+| 423 | `CODE_LOCKED` | Too many wrong codes | Wait `details.retryAfterSeconds`, then ask for their newest code |
+| 503 | `CODE_UNAVAILABLE` | The receiver had no working code, so a new one was just sent | Ask the receiver for the new code |
+| 409 | `COLLECTION_CONFIRM_REQUIRED` | A pickup is finished by the sender confirming the rider's code, not by this call | Show the code, or send `photoFallback` if nobody can confirm |
+| 409 | `QR_NOT_COLLECTABLE` | There is no pickup code to show now | See `details.reason`: `NOT_ARRIVED` (arrive first), `NOT_READY` (wait, or a sorting route), `ALREADY_COLLECTED` or `FINISHED` (read the job), `NO_PROOF_NEEDED` (complete the stop) |
+| 409 | `POD_UNPAID` | The receiver has not paid yet | Ask them to pay with their own link, and try again when `collect.status` is `PAID` |
+| 404 | `PROOF_NOT_FOUND` | A proof is unknown, used, over 24 hours old, or for another stop or rider | Upload it again |
+| 409 | `PROOF_LIMIT_REACHED` | This stop already has 5 unused proofs | Use the ones you have, or wait until they expire |
+
+## Riders, vehicles and photos
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 404 | `RIDER_NOT_FOUND` | No rider of yours has this id | Use an `id` from `GET /api/courier/riders`. An invited rider has none until they accept |
+| 422 | `RIDER_NOT_ELIGIBLE` | This rider cannot take the job or vehicle | See `details.reason` [below](#why-a-rider-cannot-take-it) |
+| 400 | `RIDER_CONTACT_REQUIRED` | No `phone` or `email` in an invitation | Send at least one |
+| 409 | `RIDER_ALREADY_ON_TEAM` | This rider is already on your team | Find them in your riders |
+| 409 | `RIDER_IS_OWNER` | This is the company owner | The owner cannot be invited, changed or removed |
+| 409 | `RIDER_HAS_ACTIVE_JOB` | The rider has a job | Finish it or move it, then try again |
+| 404 | `VEHICLE_NOT_FOUND` | No vehicle of yours has this id | Use an `id` from your vehicles |
+| 404 | `VEHICLE_TYPE_NOT_FOUND` | Unknown `typeId` | Take one from the vehicle types |
+| 409 | `VEHICLE_ALREADY_EXISTS` | A vehicle with this plate or VIN is already on Waysdrop | Look in your vehicles. If it is not yours, contact support |
+| 409 | `VEHICLE_ON_ACTIVE_JOB` | The vehicle is on a job | Try again when the job is over, or move the job first |
+| 422 | `VEHICLE_PHOTO_NOT_FOUND` | `imageUrl` is not one we gave you | Upload the photo first and use its `imageUrl` |
+| 413 | `UPLOAD_TOO_LARGE` | A file over 9 MB, or a JSON body over 5 MB | Make it smaller |
+| 415 | `UPLOAD_NOT_AN_IMAGE` | Not a JPG, PNG, WebP or AVIF image | Send a different file |
+| 415 | `UPLOAD_HEIC_UNSUPPORTED` | A HEIC photo (the iPhone default) | Convert it to JPG |
+
+## Why a rider cannot take it
+
+`RIDER_NOT_ELIGIBLE` has `details.reason`:
+
+| `details.reason` | Meaning | What to do |
+| --- | --- | --- |
+| `COURIER_BUSY` | Has a job already | Choose a free rider, or wait |
+| `PROFILE_NOT_ACTIVE` | Their account is not active | Choose another |
+| `ACCOUNT_NOT_IN_GOOD_STANDING` | They or the company are suspended or not verified | Choose another, or contact support |
+| `MATCHING_OFF` | They switched job requests off | They switch them on in the app |
+| `NO_ELIGIBLE_VEHICLE` | No `AVAILABLE`, allowed vehicle of a type the job needs | [Give them one](/courier/riders-and-vehicles#give-it-to-a-rider) |
+| `PAPERS_EXPIRED` | A vehicle paper is past its date | Renew it in the app |
+| `MISSING_PACKAGE_TYPES` | They do not carry this kind of goods | They add it in the app |
+| `PAY_ON_DELIVERY_OFF` | They cannot take pay-on-delivery jobs | Choose another |
+| `NO_LOCATION` | We have no position of theirs | [Send positions](/courier/positions) |
+| `LOCATION_STALE` | Their last position is over 24 hours old | Send a new one |
+| `SENDER_OR_THEIR_ORG` | They are the sender, or work for them | Choose another |
+| `TOO_MANY_UNPAID` | They accepted as many unpaid jobs as allowed | Wait until one is paid or ends |
+| `PERMISSION_OFF` | The owner switched this work off for them | The owner switches it on |
+| `OWNS_VEHICLE` | They own a vehicle, so you cannot give them one | Keep their own vehicle |
+
+## Practice
+
+| Status | Code | Cause | What to do |
+| --- | --- | --- | --- |
+| 403 | `TEST_KEY_REQUIRED` | A practice call with a live key | Use a key that starts with `wsc_test_` |
+| 409 | `PRACTICE_EVENT_NOT_POSSIBLE` | The event does not fit the job's state | Read the job, then choose one that fits |

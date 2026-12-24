@@ -1,0 +1,235 @@
+---
+title: "Courier API: Practice"
+description: "Made-up jobs for test keys"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Made-up jobs for test keys, so you can run everything alone. A live key gets 403 `TEST_KEY_REQUIRED`.
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/courier/practice/jobs` | [Make a practice job](#make-a-practice-job) |
+| `POST /api/courier/practice/jobs/{jobId}/events` | [Play the other side](#play-the-other-side) |
+| `GET /api/courier/practice/events` | [See your practice events](#see-your-practice-events) |
+
+## Make a practice job
+
+**`POST /api/courier/practice/jobs`** · operation `createPracticeJob`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:respond` | 30 a minute per key | `Idempotency-Key` header, a test key |
+
+Makes a request that two invented riders can take. It rings nobody and moves no money. Next: `listJobRequests`.
+
+50 a day. Practice jobs are deleted after 7 days.
+
+**Permission:** `jobs:respond`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `TEST_KEY_REQUIRED` | 403 | Practice calls need a test key. | Use a key that starts with `wsc_test_`. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `scenario` | [PracticeScenario](/api-reference/courier/objects#practicescenario) | Yes | What happens in it. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"scenario":"simple"}'
+```
+
+**Answer** `201`
+
+`data` is [JobProgress](/api-reference/courier/objects#jobprogress).
+
+{/* contract: createPracticeJob */}
+```json
+{
+    "success": true,
+    "message": "Practice job made",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "ASSIGNING",
+        "riderId": null,
+        "actions": [
+            "ACCEPT",
+            "DECLINE"
+        ],
+        "nextStopId": null,
+        "stops": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c001",
+                "kind": "PICKUP",
+                "status": "PENDING",
+                "actions": []
+            },
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c002",
+                "kind": "DROPOFF",
+                "status": "PENDING",
+                "actions": []
+            }
+        ]
+    }
+}
+```
+
+## Play the other side
+
+**`POST /api/courier/practice/jobs/{jobId}/events`** · operation `playPracticeEvent`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:respond` | 30 a minute per key | `Idempotency-Key` header, a test key |
+
+Does what a sender, receiver, customer or another courier would do. Then see the answers and webhooks your system gets.
+
+**Permission:** `jobs:respond`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `JOB_NOT_FOUND` | 404 | No request or job of yours has this id. | Check the id. The request may have ended, or the job may have left your company. |
+| `PRACTICE_EVENT_NOT_POSSIBLE` | 409 | This cannot happen to the practice job in its current state. | Read the job, then choose an event that fits. |
+| `TEST_KEY_REQUIRED` | 403 | Practice calls need a test key. | Use a key that starts with `wsc_test_`. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `jobId` | string (uuid) | Yes | The `id` of a request or job. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `event` | [PracticeEvent](/api-reference/courier/objects#practiceevent) | Yes | Who does what. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/practice/jobs/0193b2f4-0000-7000-8000-00000000d001/events" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"event":"sender_confirms_pickup"}'
+```
+
+**Answer** `200`
+
+`data` is [JobProgress](/api-reference/courier/objects#jobprogress).
+
+{/* contract: playPracticeEvent */}
+```json
+{
+    "success": true,
+    "message": "Done",
+    "data": {
+        "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+        "status": "PACKAGE_COLLECTED",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "actions": [],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "stops": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c001",
+                "kind": "PICKUP",
+                "status": "COMPLETED",
+                "actions": []
+            },
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c002",
+                "kind": "DROPOFF",
+                "status": "EN_ROUTE",
+                "actions": [
+                    "ARRIVE",
+                    "FAIL"
+                ]
+            }
+        ]
+    }
+}
+```
+
+## See your practice events
+
+**`GET /api/courier/practice/events`** · operation `listPracticeEvents`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:read` | 60 a minute per key | a test key |
+
+The same bodies a webhook address gets, so you can learn them before you have one.
+
+**Permission:** `jobs:read`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `TEST_KEY_REQUIRED` | 403 | Practice calls need a test key. | Use a key that starts with `wsc_test_`. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/practice/events" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [PracticeEventList](/api-reference/courier/objects#practiceeventlist).
+
+{/* contract: listPracticeEvents */}
+```json
+{
+    "success": true,
+    "message": "Events",
+    "data": {
+        "items": [
+            {
+                "id": "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9d03",
+                "type": "job.assigned",
+                "apiVersion": "2026-11-25",
+                "createdAt": "2026-12-24T09:02:00.000Z",
+                "livemode": false,
+                "account": {
+                    "id": "0193b2f4-0000-7000-8000-0000000acc02"
+                },
+                "sequence": 3,
+                "data": {
+                    "object": {
+                        "object": "job",
+                        "id": "0193b2f4-0000-7000-8000-00000000d001",
+                        "status": "PACKAGE_ASSIGNED",
+                        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                        "previousRiderId": null,
+                        "updatedAt": "2026-12-24T09:02:00.000Z"
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+

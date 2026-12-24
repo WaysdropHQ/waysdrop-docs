@@ -1,0 +1,496 @@
+---
+title: "Courier API: Vehicles"
+description: "Vehicles, types and photos"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Your vehicles and who rides them. A vehicle can be used as soon as you add it. A rider needs one that is `AVAILABLE` to get jobs.
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/courier/vehicles` | [Your vehicles](#your-vehicles) |
+| `POST /api/courier/vehicles` | [Add a vehicle](#add-a-vehicle) |
+| `GET /api/courier/vehicle-types` | [The kinds of vehicle](#the-kinds-of-vehicle) |
+| `POST /api/courier/vehicle-photos` | [Upload a photo of a vehicle](#upload-a-photo-of-a-vehicle) |
+| `GET /api/courier/vehicles/{vehicleId}` | [One vehicle](#one-vehicle) |
+| `PATCH /api/courier/vehicles/{vehicleId}` | [Change a vehicle or its rider](#change-a-vehicle-or-its-rider) |
+| `DELETE /api/courier/vehicles/{vehicleId}` | [Remove a vehicle](#remove-a-vehicle) |
+
+## Your vehicles
+
+**`GET /api/courier/vehicles`** · operation `listVehicles`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 120 a minute per key | nothing more |
+
+Every vehicle of your company, with who rides it.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `INVALID_CURSOR` | 400 | The `cursor` is not one we gave for this list. | Start again without a cursor. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | No | Only for this rider. Left out: all your riders. |
+| `limit` | integer | No | How many per page, 1 to 50. Default 20. |
+| `cursor` | string | No | `page.nextCursor` of the page before. Leave it out for the first page. Keep the other filters the same. Up to 512 characters. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/vehicles" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [VehiclePage](/api-reference/courier/objects#vehiclepage).
+
+{/* contract: listVehicles */}
+```json
+{
+    "success": true,
+    "message": "Vehicles",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000b201",
+                "type": {
+                    "id": "0193b2f4-0000-7000-8000-00000000b001",
+                    "name": "Motorcycle"
+                },
+                "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+                "status": "AVAILABLE",
+                "approval": "VERIFIED",
+                "registrationNumber": "LAG-123-XY",
+                "vin": null,
+                "make": "Bajaj",
+                "model": "Boxer 150",
+                "year": "2023",
+                "colour": "Red",
+                "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp",
+                "papers": [
+                    {
+                        "paper": "VEHICLE_INSURANCE",
+                        "onFile": true,
+                        "expiresOn": "2027-06-30"
+                    }
+                ],
+                "createdAt": "2026-12-01T08:00:00.000Z",
+                "updatedAt": "2026-12-01T08:00:00.000Z"
+            }
+        ],
+        "page": {
+            "limit": 20,
+            "nextCursor": null
+        }
+    }
+}
+```
+
+## Add a vehicle
+
+**`POST /api/courier/vehicles`** · operation `addVehicle`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 30 a minute per key | `Idempotency-Key` header |
+
+1. `listVehicleTypes` for the type's id.
+2. `uploadVehiclePhoto` for the `imageUrl`.
+3. Call this. The vehicle is ready at once, as in the app.
+4. Give it to a rider with `updateVehicle`. With `status: AVAILABLE` it can get jobs straight away.
+
+Waysdrop staff can block a vehicle later: `approval` is then `UNVERIFIED`, and it gets no new jobs until they allow it again.
+
+Papers (insurance, licences) are added in the app for now.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `VEHICLE_ALREADY_EXISTS` | 409 | A vehicle with this registration number or VIN is already on Waysdrop. | Look for it with `listVehicles`. If it is not yours, contact support. |
+| `VEHICLE_PHOTO_NOT_FOUND` | 422 | `imageUrl` is not an address we gave you. | Upload the photo with `uploadVehiclePhoto` and use its `imageUrl`. |
+| `VEHICLE_TYPE_NOT_FOUND` | 404 | Unknown `typeId`. | Take one from `listVehicleTypes`. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `typeId` | string (uuid) | Yes | From `listVehicleTypes`. |
+| `registrationNumber` | string | No | Number plate. 1 to 20 characters. |
+| `vin` | string | No | Chassis number. 1 to 32 characters. |
+| `make` | string | No | Maker. Up to 60 characters. |
+| `model` | string | No | Model. Up to 60 characters. |
+| `year` | string | Yes | Year made, 4 digits. Pattern `^[0-9]{4}$`. |
+| `colour` | string | No | Colour. Up to 30 characters. |
+| `imageUrl` | string (uri) | Yes | A photo: the `imageUrl` from `uploadVehiclePhoto`. |
+| `status` | [VehicleStatus](/api-reference/courier/objects#vehiclestatus) | Yes | Whether it can work. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/vehicles" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"typeId":"0193b2f4-0000-7000-8000-00000000b001","registrationNumber":"LAG-123-XY","make":"Bajaj","model":"Boxer 150","year":"2023","colour":"Red","imageUrl":"https://cdn.waysdrop.com/example/vehicle.webp","status":"AVAILABLE"}'
+```
+
+**Answer** `201`
+
+`data` is [Vehicle](/api-reference/courier/objects#vehicle).
+
+{/* contract: addVehicle */}
+```json
+{
+    "success": true,
+    "message": "Vehicle added",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000b201",
+        "type": {
+            "id": "0193b2f4-0000-7000-8000-00000000b001",
+            "name": "Motorcycle"
+        },
+        "riderId": null,
+        "status": "AVAILABLE",
+        "approval": "VERIFIED",
+        "registrationNumber": "LAG-123-XY",
+        "vin": null,
+        "make": "Bajaj",
+        "model": "Boxer 150",
+        "year": "2023",
+        "colour": "Red",
+        "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp",
+        "papers": [],
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "updatedAt": "2026-12-01T08:00:00.000Z"
+    }
+}
+```
+
+## The kinds of vehicle
+
+**`GET /api/courier/vehicle-types`** · operation `listVehicleTypes`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 60 a minute per key | nothing more |
+
+The list seldom changes, so you can keep it for a day.
+
+**Permission:** `vehicles:manage`.
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/vehicle-types" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [VehicleTypeList](/api-reference/courier/objects#vehicletypelist).
+
+{/* contract: listVehicleTypes */}
+```json
+{
+    "success": true,
+    "message": "Vehicle types",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000b001",
+                "name": "Motorcycle"
+            }
+        ]
+    }
+}
+```
+
+## Upload a photo of a vehicle
+
+**`POST /api/courier/vehicle-photos`** · operation `uploadVehiclePhoto`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 30 a minute per key | `Idempotency-Key` header |
+
+One photo, as `multipart/form-data`. Use the answer in `addVehicle` or `updateVehicle`. This photo is public: no people or papers in it.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `UPLOAD_HEIC_UNSUPPORTED` | 415 | HEIC photos are not accepted. | Convert the photo to JPG and send it again. |
+| `UPLOAD_NOT_AN_IMAGE` | 415 | The file is not a JPG, PNG, WebP or AVIF image. | Send a different file. |
+| `UPLOAD_TOO_LARGE` | 413 | The file is over 9 MB. | Make it smaller and send it again. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Body** (`multipart/form-data`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `file` | string | Yes | The photo: JPG, PNG, WebP or AVIF, up to 9 MB. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/vehicle-photos" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -F file=@photo.jpg
+```
+
+**Answer** `201`
+
+`data` is [VehiclePhoto](/api-reference/courier/objects#vehiclephoto).
+
+{/* contract: uploadVehiclePhoto */}
+```json
+{
+    "success": true,
+    "message": "Photo stored",
+    "data": {
+        "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp"
+    }
+}
+```
+
+## One vehicle
+
+**`GET /api/courier/vehicles/{vehicleId}`** · operation `getVehicle`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 120 a minute per key | nothing more |
+
+A vehicle of your company.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `VEHICLE_NOT_FOUND` | 404 | No vehicle of yours has this id. | Use an `id` from `listVehicles`. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vehicleId` | string (uuid) | Yes | The vehicle's `id`. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/vehicles/0193b2f4-0000-7000-8000-00000000b201" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [Vehicle](/api-reference/courier/objects#vehicle).
+
+{/* contract: getVehicle */}
+```json
+{
+    "success": true,
+    "message": "Vehicle",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000b201",
+        "type": {
+            "id": "0193b2f4-0000-7000-8000-00000000b001",
+            "name": "Motorcycle"
+        },
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "status": "AVAILABLE",
+        "approval": "VERIFIED",
+        "registrationNumber": "LAG-123-XY",
+        "vin": null,
+        "make": "Bajaj",
+        "model": "Boxer 150",
+        "year": "2023",
+        "colour": "Red",
+        "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp",
+        "papers": [
+            {
+                "paper": "VEHICLE_INSURANCE",
+                "onFile": true,
+                "expiresOn": "2027-06-30"
+            }
+        ],
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "updatedAt": "2026-12-01T08:00:00.000Z"
+    }
+}
+```
+
+## Change a vehicle or its rider
+
+**`PATCH /api/courier/vehicles/{vehicleId}`** · operation `updateVehicle`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 60 a minute per key | `Idempotency-Key` header |
+
+Send only what changes. `riderId` gives it to a rider, null takes it back. Its rider and status can't change while it is on a job. The type can't change: remove it and add the right one. The change counts at once.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `VEHICLE_ALREADY_EXISTS` | 409 | A vehicle with this registration number or VIN is already on Waysdrop. | Look for it with `listVehicles`. If it is not yours, contact support. |
+| `VEHICLE_NOT_FOUND` | 404 | No vehicle of yours has this id. | Use an `id` from `listVehicles`. |
+| `VEHICLE_ON_ACTIVE_JOB` | 409 | The vehicle is on a job. | Try again when the job is over, or move the job first. |
+| `VEHICLE_PHOTO_NOT_FOUND` | 422 | `imageUrl` is not an address we gave you. | Upload the photo with `uploadVehiclePhoto` and use its `imageUrl`. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vehicleId` | string (uuid) | Yes | The vehicle's `id`. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `registrationNumber` | string | No | Number plate. 1 to 20 characters. |
+| `vin` | string | No | Chassis number. 1 to 32 characters. |
+| `make` | string | No | Maker. Up to 60 characters. |
+| `model` | string | No | Model. Up to 60 characters. |
+| `year` | string | No | Year made, 4 digits. Pattern `^[0-9]{4}$`. |
+| `colour` | string | No | Colour. Up to 30 characters. |
+| `imageUrl` | string (uri) | No | A photo: the `imageUrl` from `uploadVehiclePhoto`. |
+| `status` | [VehicleStatus](/api-reference/courier/objects#vehiclestatus) | No | Whether it can work. |
+| `riderId` | string (uuid) or null | No | Who rides it. Null takes it back from its rider. |
+
+**Example**
+
+```bash cURL
+curl -X PATCH "https://api.waysdrop.com/api/courier/vehicles/0193b2f4-0000-7000-8000-00000000b201" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+**Answer** `200`
+
+`data` is [Vehicle](/api-reference/courier/objects#vehicle).
+
+{/* contract: updateVehicle */}
+```json
+{
+    "success": true,
+    "message": "Vehicle changed",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000b201",
+        "type": {
+            "id": "0193b2f4-0000-7000-8000-00000000b001",
+            "name": "Motorcycle"
+        },
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "status": "AVAILABLE",
+        "approval": "VERIFIED",
+        "registrationNumber": "LAG-123-XY",
+        "vin": null,
+        "make": "Bajaj",
+        "model": "Boxer 150",
+        "year": "2023",
+        "colour": "Red",
+        "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp",
+        "papers": [
+            {
+                "paper": "VEHICLE_INSURANCE",
+                "onFile": true,
+                "expiresOn": "2027-06-30"
+            }
+        ],
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "updatedAt": "2026-12-01T08:00:00.000Z"
+    }
+}
+```
+
+## Remove a vehicle
+
+**`DELETE /api/courier/vehicles/{vehicleId}`** · operation `removeVehicle`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `vehicles:manage` | 30 a minute per key | `Idempotency-Key` header |
+
+Its rider gets no more jobs with it. Past jobs stay.
+
+**Permission:** `vehicles:manage`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `VEHICLE_NOT_FOUND` | 404 | No vehicle of yours has this id. | Use an `id` from `listVehicles`. |
+| `VEHICLE_ON_ACTIVE_JOB` | 409 | The vehicle is on a job. | Try again when the job is over, or move the job first. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vehicleId` | string (uuid) | Yes | The vehicle's `id`. |
+
+**Example**
+
+```bash cURL
+curl -X DELETE "https://api.waysdrop.com/api/courier/vehicles/0193b2f4-0000-7000-8000-00000000b201" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+**Answer** `200`
+
+`data` is [RemovedVehicle](/api-reference/courier/objects#removedvehicle).
+
+{/* contract: removeVehicle */}
+```json
+{
+    "success": true,
+    "message": "Vehicle removed",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000b201",
+        "removed": true
+    }
+}
+```
+

@@ -1,0 +1,157 @@
+---
+title: "Answer requests"
+description: "See the jobs your riders can take, accept or decline them, handle jobs the customer pays later, and change the rider"
+---
+
+A **request** is a job your riders may take. Waysdrop chooses who is asked; you choose which of those riders does it. Answer before the offer's `expiresAt`, or another courier may get it.
+
+## See requests
+
+Hear about them at once with the [`job.requested` webhook](/courier/events#job-requested), or ask:
+
+```bash
+curl https://api.waysdrop.com/api/courier/jobs/requests \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+`riderId` lists only one rider's requests. See [lists](/courier/basics#lists) for `limit` and `cursor`.
+
+What a request tells you:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The job. It keeps this `id` after you accept |
+| `offers` | Your riders who can take it, soonest deadline first. Each has `riderId`, `riderName`, `expiresAt`, `distanceToPickupKm` and `nextJob` |
+| `actions` | `ACCEPT` and `DECLINE`, or just `DECLINE`, or nothing |
+| `pay` | What your company gets, after Waysdrop's commission |
+| `stops` | The route in order: area only (`city`, `state`, `countryCode`), and pickup windows |
+| `distanceKm` | Length of the route in whole kilometres |
+| `timing` | `PRIORITY` (as fast as possible), `STANDARD` (now) or `SCHEDULED` (between `from` and `to`) |
+| `goods` | Weight, package types, how to handle them, and whether to check the receiver's ID |
+| `vehicleType` | The vehicle the customer asked for, or `null` for any |
+| `payOnDelivery` | A receiver pays for the goods on their own phone before the rider hands them over |
+| `isReturn` | A buyer sends an order back to a store |
+| `customerPaysAfterAccept` | Accepting agrees the price; the job is yours only after the customer pays. [See below](#when-the-customer-pays-later) |
+
+Nothing about the customer is in a request. You see the address after you accept.
+
+Rider `nextJob: true` means they are on a job now, and this one would follow it. A rider runs one job at a time and can have one more waiting.
+
+### Why is the list empty?
+
+A rider is asked only when **all** of these are true. An empty list usually means one is missing:
+
+1. The rider is `ACTIVE` on your team.
+2. They ride a vehicle that is `AVAILABLE` ([riders and vehicles](/courier/riders-and-vehicles)).
+3. Job requests are switched on for them in the Waysdrop app.
+4. We have a position of theirs from the last 24 hours ([send positions](/courier/positions)).
+
+A request leaves the list when it is taken, declined, cancelled or out of time.
+
+## Accept
+
+Send one `riderId` from `offers`:
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/accept" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId": "0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+{/* contract: acceptJob */}
+```json
+{
+    "success": true,
+    "message": "Job accepted",
+    "data": {
+        "status": "ASSIGNED",
+        "payBy": null,
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "PACKAGE_ASSIGNED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": ["ASSIGN"],
+            "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+            "stops": [
+                { "id": "0193b2f4-0000-7000-8000-00000000c001", "kind": "PICKUP", "status": "EN_ROUTE", "actions": ["ARRIVE", "FAIL"] },
+                { "id": "0193b2f4-0000-7000-8000-00000000c002", "kind": "DROPOFF", "status": "PENDING", "actions": [] }
+            ]
+        }
+    }
+}
+```
+
+The first stop is already on the way, so you need no other call for that. Next, call `GET /api/courier/jobs/{jobId}` for the address and contacts, and tell your rider.
+
+### When the customer pays later
+
+Some requests have `customerPaysAfterAccept: true`. Accepting them agrees the price, and the answer is:
+
+{/* contract: acceptJob */}
+```json
+{ "success": true, "message": "Job accepted", "data": { "status": "PENDING_PAYMENT", "payBy": "2026-12-24T09:22:00.000Z", "job": null } }
+```
+
+**Do not send the rider yet.** The customer has until `payBy` (usually within 20 minutes).
+
+| Then | You get | What to do |
+| --- | --- | --- |
+| They pay | `job.assigned` | The job is yours. Send the rider |
+| They do not | `job.changed` with `PAYMENT_MISSED` | The request opens again. The rider who accepted **can't** accept it again, not even at a higher price. Another rider of yours can, while `GET /api/courier/jobs/{jobId}` lists them in `offers` |
+| They do not, a second time | `job.request_closed` | The job is cancelled |
+
+While one of yours waits, the request shows `waitingForPayment` (`riderId`, `payBy`). `payBy` can move a little later. If `GET /api/courier/jobs/{jobId}` answers `JOB_NOT_FOUND`, none of your riders can take it any more.
+
+### When accept says no
+
+| `details.code` | Why | What to do |
+| --- | --- | --- |
+| `ALREADY_ASSIGNED` | Someone else was first | Drop the request. With `details.reason` `PAYMENT_PENDING`, another courier accepted and the customer is paying, so it may open again. `UNPAID` means it changed: read it again |
+| `OFFER_NOT_FOUND` | This rider has no open offer | Read the request again; another rider may have one. `details.reason` can be `COURIER_BUSY` or `COURIER_UNAVAILABLE` |
+| `RIDER_NOT_ELIGIBLE` | This rider cannot take it | See `details.reason` in [why a rider cannot take a job](/courier/errors#why-a-rider-cannot-take-it), or choose another |
+| `RIDER_NOT_FOUND` | No rider of yours has this id | Use an `id` from `GET /api/courier/riders`. An invited rider has none until they accept |
+
+## Decline
+
+Declining is optional: an offer you ignore just runs out. Declining frees it for others sooner.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/decline" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderIds": ["0193b2f4-0000-7000-8000-00000000a101"], "reason": "NOT_AVAILABLE"}'
+```
+
+{/* contract: declineJob */}
+```json
+{
+    "success": true,
+    "message": "Request declined",
+    "data": { "declinedRiderIds": ["0193b2f4-0000-7000-8000-00000000a101"], "remainingRiderIds": [] }
+}
+```
+
+- `riderIds`: 1 to 20 riders from `offers`. **Name all of them to refuse for the company.** The others keep their offers, in `remainingRiderIds`.
+- `reason` (optional): `PRICE_TOO_LOW`, `TOO_FAR`, `NOT_AVAILABLE`, `CANT_CARRY` or `OTHER`.
+- `note` (optional, up to 200 characters): more about it, for Waysdrop staff.
+
+A rider who declined is not asked again unless the price goes up. Declining twice is fine. If one of the riders never had an offer, nobody is declined and you get `OFFER_NOT_FOUND`.
+
+## Give it to another rider
+
+`accept` already chose the first rider. To change your mind, **before anything is collected** (`status: PACKAGE_ASSIGNED`, `actions` has `ASSIGN`):
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001/assign" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId": "0193b2f4-0000-7000-8000-00000000a102", "expectedRiderId": "0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+`expectedRiderId` is who has it now (the job's `riderId`). If that changed, nothing moves and you get `JOB_RIDER_CHANGED`; `details.riderId` names who has it, when known.
+
+The new rider must be free and able to take the job. The old rider's pickup code stops working at once, the customer is told who comes, and your pay stays the same. After collection, riders hand a job over in the app.

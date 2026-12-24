@@ -1,0 +1,216 @@
+---
+title: "Riders and vehicles"
+description: "Invite riders, add vehicles and give a vehicle to a rider, so they can get jobs"
+---
+
+A rider gets job requests when they are on your team (`ACTIVE`), ride a vehicle that is `AVAILABLE`, keep requests switched on in the app, and sent a position recently. This page covers the first two. [Positions](/courier/positions) covers the last.
+
+## Riders
+
+```bash
+curl "https://api.waysdrop.com/api/courier/riders?status=ACTIVE" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+`status` is `ACTIVE` (default), `PENDING`, `DECLINED` or `EXPIRED`. The owner is on the list too, with `role: OWNER`. One rider or invitation: `GET /api/courier/riders/{riderId}`, with a rider `id` or an `invitationId`. Permission: `riders:manage`.
+
+{/* contract: listRiders */}
+```json
+{
+    "success": true,
+    "message": "Riders",
+    "data": {
+        "items": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000a101",
+                "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+                "status": "ACTIVE",
+                "role": "MEMBER",
+                "name": "Tunde Example",
+                "title": "Rider",
+                "vehicleId": "0193b2f4-0000-7000-8000-00000000b201",
+                "activeJobIds": [],
+                "lastSeenAt": "2026-12-24T08:59:50.000Z",
+                "inviteExpiresAt": null,
+                "createdAt": "2026-12-01T08:00:00.000Z"
+            }
+        ],
+        "page": { "limit": 20, "nextCursor": null }
+    }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The `riderId` in every other call. `null` until they accept the invitation |
+| `invitationId` | The invitation. It stays after they accept, so you can match the two. `null` for the owner |
+| `vehicleId` | The vehicle they ride. `null`: none, so they get no jobs |
+| `activeJobIds` | Jobs they have now |
+| `lastSeenAt` | When we last got their position. `null`: not in 24 hours |
+| `inviteExpiresAt` | When a `PENDING` invitation ends |
+
+The life of an invitation: `PENDING`, then `ACTIVE` (accepted), `DECLINED` or `EXPIRED` (after 7 days, or you withdrew or repeated it). A rider who leaves or is removed is `DETACHED`.
+
+## Invite a rider
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/riders \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Tunde Example", "phone": "+2348000000002", "title": "Rider"}'
+```
+
+{/* contract: inviteRider */}
+```json
+{
+    "success": true,
+    "message": "Rider invited",
+    "data": {
+        "id": null,
+        "invitationId": "0193b2f4-0000-7000-8000-00000000a901",
+        "status": "PENDING",
+        "role": "MEMBER",
+        "name": "Tunde Example",
+        "title": "Rider",
+        "vehicleId": null,
+        "activeJobIds": [],
+        "lastSeenAt": null,
+        "inviteExpiresAt": "2026-12-08T08:00:00.000Z",
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "notice": "EMAIL"
+    }
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `name` | Yes | Up to 120 characters |
+| `phone` or `email` | At least one | `phone` with country code, such as `+2348000000002` |
+| `title` | No | Their job title in your company, up to 60 characters |
+
+**The rider accepts in the Waysdrop app, within 7 days.** To accept they need:
+
+- a Waysdrop courier profile,
+- a verified identity,
+- the invited phone or email verified, and
+- no vehicle of their own.
+
+With no account yet, ask them to make one with that phone or email. You get `rider.updated` with their answer: match it by `invitationId`.
+
+`notice` says whether we tell them: `EMAIL` (we are emailing them), `NO_EMAIL` (no email this time) or `PHONE_ONLY` (we do not text phone numbers). With the last two, **tell them yourself**. It never says whether a phone or email has a Waysdrop account.
+
+Inviting the same phone or email again replaces the earlier invitation. You can invite 20 riders a day. Riders get the normal permissions; only the owner can change them, in Waysdrop.
+
+## Change or remove
+
+```bash
+curl -X PATCH "https://api.waysdrop.com/api/courier/riders/0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Senior rider"}'
+```
+
+Only the job title can change here. To remove a rider, or withdraw an invitation (send its `invitationId`):
+
+```bash
+curl -X DELETE "https://api.waysdrop.com/api/courier/riders/0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+A removed rider's vehicle becomes free, and past jobs stay in your lists. A rider with a job is `RIDER_HAS_ACTIVE_JOB`: finish it or [move it](/courier/requests#give-it-to-another-rider) first. The owner cannot be changed or removed.
+
+## Vehicles
+
+```bash
+curl https://api.waysdrop.com/api/courier/vehicles \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+`riderId` filters by rider. One vehicle: `GET /api/courier/vehicles/{vehicleId}`. Permission: `vehicles:manage`.
+
+| `status` (you set it) | Meaning |
+| --- | --- |
+| `AVAILABLE` | Can work. The only one that gets jobs |
+| `UNAVAILABLE` | Not in use |
+| `IN_REPAIR` | Being repaired |
+| `FAULTY` | Broken |
+
+`approval` is set by Waysdrop: `VERIFIED` (a new vehicle is allowed at once) or `UNVERIFIED` (staff blocked it: it gets no new jobs, contact support).
+
+`papers` lists the insurance, licences and permits we have, with `onFile` and `expiresOn`. A paper past its date can stop jobs that need it (`PAPERS_EXPIRED`). Papers are added in the Waysdrop app for now.
+
+## Add a vehicle
+
+1. Find the kind of vehicle:
+
+```bash
+curl https://api.waysdrop.com/api/courier/vehicle-types \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+{/* contract: listVehicleTypes */}
+```json
+{ "success": true, "message": "Vehicle types", "data": { "items": [{ "id": "0193b2f4-0000-7000-8000-00000000b001", "name": "Motorcycle" }] } }
+```
+
+The list rarely changes; keep it for a day.
+
+2. Upload a photo. **It is public**, so no people or papers in it. JPG, PNG, WebP or AVIF, up to 9 MB:
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/vehicle-photos \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -F file=@bike.jpg
+```
+
+{/* contract: uploadVehiclePhoto */}
+```json
+{ "success": true, "message": "Photo stored", "data": { "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp" } }
+```
+
+3. Add it, with that `imageUrl`:
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/vehicles \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "typeId": "0193b2f4-0000-7000-8000-00000000b001",
+    "registrationNumber": "LAG-123-XY",
+    "make": "Bajaj",
+    "model": "Boxer 150",
+    "year": "2023",
+    "colour": "Red",
+    "imageUrl": "https://cdn.waysdrop.com/example/vehicle.webp",
+    "status": "AVAILABLE"
+  }'
+```
+
+`typeId`, `year` (4 digits, as text), `imageUrl` and `status` are required. `registrationNumber` (up to 20), `vin` (32), `make` and `model` (60) and `colour` (30) are optional. You can add 50 vehicles a day.
+
+## Give it to a rider
+
+```bash
+curl -X PATCH "https://api.waysdrop.com/api/courier/vehicles/0193b2f4-0000-7000-8000-00000000b201" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId": "0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+Send only what changes. `"riderId": null` takes the vehicle back. The owner rides the company's own vehicles, so none is given to them. A rider who owns a vehicle cannot be given one (`RIDER_NOT_ELIGIBLE`, `OWNS_VEHICLE`). While a vehicle is on a job its rider and status cannot change (`VEHICLE_ON_ACTIVE_JOB`). Its type never changes: remove it and add the right one.
+
+## Change or remove
+
+```bash
+curl -X DELETE "https://api.waysdrop.com/api/courier/vehicles/0193b2f4-0000-7000-8000-00000000b201" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+Its rider gets no more jobs with it. Past jobs stay.

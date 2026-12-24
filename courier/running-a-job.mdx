@@ -1,0 +1,271 @@
+---
+title: "Run a job"
+description: "Arrive, show the pickup code, collect, drop off, upload proofs and take the receiver's name"
+---
+
+A job is run stop by stop, in order. Work on `nextStopId`, and call what the stop's `actions` allow. Every call here needs the permission `jobs:run`, the `riderId` of the rider who has the job, and (for writes) an [`Idempotency-Key`](/courier/basics#safe-retries). **We never guess the rider:** if they do not have the job, you get `STOP_NOT_FOUND`.
+
+## Read the job
+
+```bash
+curl "https://api.waysdrop.com/api/courier/jobs/0193b2f4-0000-7000-8000-00000000d001" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+This is the only call with the customer's address and contacts, and only while the job runs. Its answer is never cached.
+
+{/* contract: getJob */}
+```json
+{
+    "success": true,
+    "message": "Job",
+    "data": {
+        "object": "job",
+        "id": "0193b2f4-0000-7000-8000-00000000d001",
+        "livemode": false,
+        "status": "PACKAGE_ASSIGNED",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "actions": ["ASSIGN"],
+        "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "appOnly": null,
+        "customerDetails": "VISIBLE",
+        "pay": { "amountMinor": "150000", "currency": "NGN" },
+        "isReturn": false,
+        "timing": { "urgency": "STANDARD", "from": null, "to": null, "timeZone": null },
+        "goods": {
+            "totalWeight": { "kg": "0.5", "quantity": 1 },
+            "packageTypes": ["Documents"],
+            "handling": ["KEEP_DRY"],
+            "deliverWithinMinutes": null,
+            "highValue": false,
+            "checkRecipientId": false
+        },
+        "stops": [
+            {
+                "id": "0193b2f4-0000-7000-8000-00000000c001",
+                "kind": "PICKUP",
+                "status": "EN_ROUTE",
+                "position": 1,
+                "actions": ["ARRIVE", "FAIL"],
+                "codeRequired": true,
+                "area": { "city": "Ikeja", "state": "Lagos", "countryCode": "NG" },
+                "customer": {
+                    "addressLine1": "12 Example Street",
+                    "floor": null,
+                    "landmark": "Opposite the park",
+                    "lat": 6.6018,
+                    "lon": 3.3515,
+                    "contactName": "Ada Example",
+                    "contactPhone": "+2348000000001",
+                    "instructions": "Call at the gate"
+                },
+                "packages": [{ "id": "0193b2f4-0000-7000-8000-00000000e001", "name": "Documents", "description": "Brown envelope", "quantity": 1, "packageType": "Documents" }],
+                "collect": null,
+                "windowStart": null,
+                "windowEnd": null,
+                "arrivedAt": null,
+                "completedAt": null,
+                "failedReason": null,
+                "tripPay": null,
+                "tripPayReview": null,
+                "graceEndsAt": null
+            }
+        ],
+        "createdAt": "2026-12-24T09:00:00.000Z",
+        "updatedAt": "2026-12-24T09:02:00.000Z"
+    }
+}
+```
+
+`stops` is shortened here: it has one entry per stop. `lat` and `lon` can be `null` (no good pin): use the address then.
+
+## List your jobs
+
+```bash
+curl "https://api.waysdrop.com/api/courier/jobs?state=ACTIVE" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+`state` is `ACTIVE` (default) or `PAST`; `riderId` filters by rider. Lists have the stops and their states, but never customer details.
+
+## On the way
+
+You normally do not call this. Waysdrop sets `EN_ROUTE` when a job is accepted and when a stop is finished. Call it only if the stop's `actions` contain `START`.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/on-the-way" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId": "0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+## Arrive
+
+Send where the rider is now. It must be within **300 metres** of the stop. If the phone is unsure, up to 100 metres of `accuracyM` count in their favour.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/arrive" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+    "location": { "lat": 6.6018, "lon": 3.3515, "accuracyM": 12, "capturedAt": "2026-12-24T09:19:58.000Z", "mocked": false }
+  }'
+```
+
+`location` is the rider's real position, from their phone:
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `lat`, `lon` | Yes | Latitude and longitude |
+| `accuracyM` | No | How exact the phone says it is, in metres. Left out: no accuracy is counted for you |
+| `capturedAt` | No | When the phone measured it. At most 2 minutes ago, never in the future. Left out: now |
+| `mocked` | No | `true` when the phone says the position is simulated. Pass it on when you know it |
+
+The location is saved as the rider's position too, so you need no second call. Arriving again is fine.
+
+Too far? `TOO_FAR_FROM_STOP`, with `details.reason` `TOO_FAR` (`details.distanceM` says how far) or `NOT_USED` (we could not trust it). If your system cannot read the rider's position, let riders run stops in the app, and use this API for requests, choosing riders and following jobs.
+
+## The pickup code
+
+At a pickup the **rider shows** a code and the person handing over confirms it. **You send nothing to finish a pickup.**
+
+```bash
+curl "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/pickup-code?riderId=0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+{/* contract: getPickupCode */}
+```json
+{
+    "success": true,
+    "message": "Pickup code",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "code": "0482",
+        "qrText": "v1.ZXhhbXBsZS1ub3QtYS1yZWFsLWNvZGU.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": "2026-12-24T09:20:50.000Z",
+        "confirmBy": "CONTACT",
+        "linkSent": true
+    }
+}
+```
+
+- **Show it on that rider's screen only.** Never store it, log it or send it to the sender.
+- **Draw `qrText` as a QR code, exactly as it is.** It is long (about 230 characters): use error correction level L, dark on white, no logo. It stops working about 45 seconds after you ask, so ask again about every 30 seconds while it is on screen. The 4 digits stay the same.
+- **Keep `code` as text.** It can start with 0.
+- `confirmBy` says who confirms: the `STORE`, the `SENDER` in their app, or the `CONTACT` through a link we send them (`linkSent`).
+- You cannot ask before the rider arrives: `QR_NOT_COLLECTABLE` with reason `NOT_ARRIVED`.
+
+When the sender confirms, the stop becomes `COMPLETED` and you get `job.changed`. If you have no webhook, check every 5 seconds with `GET /api/courier/jobs?riderId={riderId}` until the stop is done. (The list does not count towards your [daily limit for job details](/courier/limits#job-details); `GET /api/courier/jobs/{jobId}` does.)
+
+### A pickup that needs no code
+
+When the pickup's `codeRequired` is `false`, call `complete` with just the `riderId` and `location`.
+
+### When nobody can confirm
+
+If the sender cannot confirm (no phone, no internet, the link did not arrive), upload one `PHOTO` [proof](#proofs) and complete the pickup with `photoFallback`. The pickup goes ahead and Waysdrop staff look at it later.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/complete" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+    "location": { "lat": 6.6018, "lon": 3.3515, "accuracyM": 12 },
+    "proofIds": ["0193b2f4-0000-7000-8000-00000000f001"],
+    "photoFallback": { "reason": "NO_PHONE_OR_INTERNET" }
+  }'
+```
+
+`reason` is `NO_PHONE_OR_INTERNET`, `LINK_NOT_RECEIVED`, `CODE_NOT_ACCEPTED`, `NOBODY_ABLE_TO_CONFIRM` or `OTHER`. With `OTHER`, a `note` (up to 500 characters) is required. A pickup takes a photo only: no `code`, no signature, no `receiverName`.
+
+## Proofs
+
+A proof is a photo or a signature for one stop. Upload it first, then name it when you finish the stop. It is private, and place data inside the file is removed.
+
+```bash
+curl -X POST https://api.waysdrop.com/api/courier/proofs \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -F riderId=0193b2f4-0000-7000-8000-00000000a101 \
+  -F stopId=0193b2f4-0000-7000-8000-00000000c002 \
+  -F kind=PHOTO \
+  -F file=@handover.jpg
+```
+
+{/* contract: uploadProof */}
+```json
+{
+    "success": true,
+    "message": "Proof stored",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000f001",
+        "kind": "PHOTO",
+        "stopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "expiresAt": "2026-12-25T10:18:00.000Z"
+    }
+}
+```
+
+- `kind` is `PHOTO` or `SIGNATURE`. The image is JPG, PNG, WebP or AVIF, up to 9 MB. HEIC (the iPhone default) is refused: convert it to JPG.
+- It works once, for that stop and rider, within 24 hours (`expiresAt`).
+- A stop holds up to 5 unused proofs.
+
+## Drop off
+
+At a drop-off or return, **the receiver tells you a 4-digit code** and you send it. They get the code when the rider is on the way.
+
+```bash
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c002/complete" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+    "location": { "lat": 6.5095, "lon": 3.3711, "accuracyM": 12, "capturedAt": "2026-12-24T10:19:58.000Z", "mocked": false },
+    "code": "1234",
+    "proofIds": ["0193b2f4-0000-7000-8000-00000000f001"],
+    "receiverName": "Bola Example"
+  }'
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `riderId` | Yes | The rider who has the job |
+| `location` | Yes | Where the rider is. Same rules as for arriving |
+| `code` | When `codeRequired` is `true` | 4 digits as text. Send none when `codeRequired` is `false` |
+| `proofIds` | No | One or two: at most one photo and one signature |
+| `receiverName` | No | Who took the goods, one line, up to 120 characters |
+
+A photo, signature or name **never replaces the code**. Finishing a finished stop is fine. Then go on with `job.nextStopId`; `null` means the job is over.
+
+### Wrong codes
+
+- `CODE_INVALID`: ask again. `details.attemptsLeft` says how many tries remain.
+- After **5** wrong codes the stop is locked for a while (`CODE_LOCKED`, wait `details.retryAfterSeconds`) and the receiver gets a **new** code. Ask for the newest one.
+- Your company can send 20 wrong codes a day through the API. After that its riders use the app until the next day.
+- `CODE_UNAVAILABLE`: a new code was just sent to the receiver. Ask them for it.
+
+## Pay on delivery
+
+A drop-off can have `collect`: the receiver pays Waysdrop on their own phone. **The rider never takes money.** Complete the stop only when `collect.status` is `PAID`, or you get `POD_UNPAID`.
+
+| `collect.status` | Meaning |
+| --- | --- |
+| `NOT_OPEN` | The goods are not collected yet |
+| `AWAITING_PAYMENT` | The receiver can pay now |
+| `PAID` | Paid. You can complete the stop |
+| `LOCKED` | Waysdrop support is looking at it |
+| `CLOSED` | Ended unpaid |
+| `REFUNDED` | Paid back |
+
+## Special goods
+
+`goods.checkRecipientId: true` means the rider must check the receiver's ID. `goods.handling` lists how to carry things, such as `FRAGILE`, `KEEP_UPRIGHT`, `KEEP_DRY` or `TEMPERATURE_CONTROLLED`. `goods.deliverWithinMinutes` is a deadline after pickup for goods that spoil.

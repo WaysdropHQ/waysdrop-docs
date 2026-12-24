@@ -1,0 +1,248 @@
+---
+title: "Webhooks"
+description: "Get told at once about new requests and changes: set up an address, check the signature, and handle retries, order and repeats"
+---
+
+A webhook is a message Waysdrop sends **to your server** when something happens: a new request, a changed job, a rider answering an invitation. It saves you from asking again and again. [Every event, with a full example](/courier/events).
+
+## 1. Make an address
+
+The company's **owner** adds your address on the courier website. No API key can read or change webhook addresses.
+
+| Choice | Rules |
+| --- | --- |
+| Address | `https` only, port 443 or 1024 to 65535, no user name or password in it, and reachable on the public internet (not your laptop, `localhost` or a private network) |
+| Test or live | A test address gets practice events only. A live one gets real events only. It cannot change later |
+| Events | Choose some, or all of them (all includes new ones added later) |
+| How many | Up to 16 addresses for test and 16 for live |
+
+The owner gets a **signing secret** (`whsec_…`). **It is shown only once.** Save it in your secret store as `WAYSDROP_WEBHOOK_SECRET`. Each address has its own.
+
+On the same page the owner can send a test event, see what was sent and what your server answered, send one again, and replace the secret.
+
+## 2. What we send
+
+A `POST` with a JSON body and these headers:
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `User-Agent` | `Waysdrop-Webhooks/2.0` |
+| `Waysdrop-Event-Id` | The event's `id` |
+| `Waysdrop-Event-Type` | Such as `job.requested` |
+| `Waysdrop-Delivery-Id` | One per event and address; the same across retries |
+| `Waysdrop-Delivery-Attempt` | `1`, `2`, … |
+| `Waysdrop-Signature` | `t=<unix seconds>,v1=<hex>` |
+
+## 3. Check the signature
+
+Anyone can send a request to your address. The signature proves it came from Waysdrop, so **check it before you do anything else.**
+
+```text
+Waysdrop-Signature: t=1796896800,v1=5f1c…
+```
+
+- `t` is when it was sent, in seconds.
+- `v1` is `HMAC-SHA256(secret, t + "." + body)` in hex, using the whole secret, `whsec_` included. After you replace the secret there are two `v1` values for a while: one match is enough.
+
+Compute the same code yourself, compare in constant time, and refuse anything more than 5 minutes old (someone could be sending an old message again).
+
+<Warning>
+**Use the raw body: the exact bytes you received.** If your framework has already turned the JSON into an object, turning it back gives slightly different text and the check fails. This is the most common webhook mistake.
+</Warning>
+
+<CodeGroup>
+
+```javascript Node.js
+import crypto from "node:crypto";
+
+// rawBody: a Buffer or string with the exact bytes received. secrets: one, or old and new during a change.
+export function isFromWaysdrop(rawBody, header, secrets, now = Math.floor(Date.now() / 1000)) {
+    const text = String(header ?? "");
+    if (text.length > 1024) return false;
+    const pairs = text.split(",").map((part) => part.split("="));
+    const t = pairs.find(([key]) => key === "t")?.[1] ?? "";
+    const codes = pairs.filter(([key, value]) => key === "v1" && /^[0-9a-f]{64}$/.test(value ?? "")).map(([, value]) => value);
+    if (!/^\d{1,12}$/.test(t) || Math.abs(now - Number(t)) > 300) return false;
+
+    let match = false;
+    for (const secret of secrets.filter(Boolean)) {
+        const expected = crypto.createHmac("sha256", secret).update(`${t}.`).update(rawBody).digest();
+        for (const code of codes) {
+            match = crypto.timingSafeEqual(expected, Buffer.from(code, "hex")) || match;
+        }
+    }
+    return match;
+}
+```
+
+```python Python
+import hashlib
+import hmac
+import re
+import time
+
+
+def is_from_waysdrop(raw_body: bytes, header: str, secrets: list, now: int = None) -> bool:
+    text = header or ""
+    if len(text) > 1024:
+        return False
+    pairs = [part.split("=") for part in text.split(",")]
+    t = next((p[1] for p in pairs if p[0] == "t" and len(p) == 2), "")
+    codes = [p[1] for p in pairs if p[0] == "v1" and len(p) == 2 and re.fullmatch(r"[0-9a-f]{64}", p[1])]
+    now = int(time.time()) if now is None else now
+    if not re.fullmatch(r"[0-9]{1,12}", t) or abs(now - int(t)) > 300:
+        return False
+
+    match = False
+    for secret in filter(None, secrets):
+        expected = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+        for code in codes:
+            match = hmac.compare_digest(expected, code) or match
+    return match
+```
+
+```php PHP
+<?php
+
+// $rawBody: file_get_contents('php://input'). $secrets: one, or old and new during a change.
+function isFromWaysdrop(string $rawBody, ?string $header, array $secrets, ?int $now = null): bool
+{
+    $text = $header ?? '';
+    if (strlen($text) > 1024) {
+        return false;
+    }
+    $t = '';
+    $codes = [];
+    foreach (explode(',', $text) as $part) {
+        [$key, $value] = array_pad(explode('=', $part, 2), 2, '');
+        if ($key === 't' && $t === '') {
+            $t = $value;
+        } elseif ($key === 'v1' && preg_match('/^[0-9a-f]{64}\z/', $value)) {
+            $codes[] = $value;
+        }
+    }
+    if (!preg_match('/^[0-9]{1,12}\z/', $t) || abs(($now ?? time()) - (int) $t) > 300) {
+        return false;
+    }
+
+    $match = false;
+    foreach (array_filter($secrets) as $secret) {
+        $expected = hash_hmac('sha256', "$t.$rawBody", $secret);
+        foreach ($codes as $code) {
+            $match = hash_equals($expected, $code) || $match;
+        }
+    }
+    return $match;
+}
+```
+
+```go Go
+package waysdrop
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	seconds = regexp.MustCompile(`^[0-9]{1,12}$`)
+	code    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// rawBody: the exact bytes received. secrets: one, or old and new during a change.
+func IsFromWaysdrop(rawBody []byte, header string, secrets []string, now time.Time) bool {
+	if len(header) > 1024 {
+		return false
+	}
+	t := ""
+	var codes [][]byte
+	for _, part := range strings.Split(header, ",") {
+		key, value, _ := strings.Cut(part, "=")
+		if key == "t" && t == "" {
+			t = value
+		} else if key == "v1" && code.MatchString(value) {
+			decoded, _ := hex.DecodeString(value)
+			codes = append(codes, decoded)
+		}
+	}
+	if !seconds.MatchString(t) {
+		return false
+	}
+	sent, _ := strconv.ParseInt(t, 10, 64)
+	if age := now.Unix() - sent; age > 300 || age < -300 {
+		return false
+	}
+
+	match := false
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(t + "."))
+		mac.Write(rawBody)
+		expected := mac.Sum(nil)
+		for _, c := range codes {
+			match = hmac.Equal(expected, c) || match
+		}
+	}
+	return match
+}
+```
+
+</CodeGroup>
+
+Use it like this, with Express. `express.raw` keeps the bytes as they came:
+
+```javascript
+app.post("/webhooks/waysdrop", express.raw({ type: "application/json" }), async (req, res) => {
+    const secrets = [process.env.WAYSDROP_WEBHOOK_SECRET, process.env.WAYSDROP_WEBHOOK_SECRET_PREVIOUS];
+    if (!isFromWaysdrop(req.body, req.get("Waysdrop-Signature"), secrets)) return res.sendStatus(400);
+
+    const event = JSON.parse(req.body.toString("utf8"));
+    await saveOnce(event.id, event); // your own database or queue
+    res.sendStatus(200);
+});
+```
+
+To test your check, use this example. Secret `whsec_test_secret_1`, body exactly `{"id":"evt_1","type":"ping"}`, and time `1764064800` give:
+
+```text
+t=1764064800,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f
+```
+
+That time is in the past, so pass it as `now` when you test.
+
+## 4. Answer fast
+
+Answer any `2xx` within **10 seconds**. Save the event, answer, then do your work. Redirects are not followed.
+
+## Retries
+
+If you answer anything else, or too slowly, or cannot be reached, we try again:
+
+| Attempt | Waits up to |
+| --- | --- |
+| 2 | 1 minute |
+| 3 | 5 minutes |
+| 4 | 30 minutes |
+| 5 | 2 hours |
+| Later | 6 hours each |
+
+The real wait is a random time up to that. We stop after **3 days**. Answering `410` switches the address off at once. An address that fails for 3 days in a row is switched off too. The owner switches it on again.
+
+## Repeats and order
+
+1. **The same event can come twice.** Save each event `id` you have handled and ignore it the second time.
+2. **Events can come in the wrong order.** `sequence` goes up for each job, rider or vehicle (`data.object.id`). Remember the highest you used and skip lower ones. It can jump numbers: that is normal.
+3. **Use an event as a signal, then read.** Events carry ids and states, never customer details or prices. For a `job.*` event, call `GET /api/courier/jobs/{jobId}` with `data.object.id` and work with that answer. Then a late or repeated event can do no harm.
+
+## Replace the secret
+
+The owner replaces it on the website. The old secret keeps working for a while (24 hours unless changed, up to 7 days), and every message carries both signatures. So your check takes a list: add the new one, then remove the old one after the change.

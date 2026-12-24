@@ -43,6 +43,42 @@
             ]
         },
         {
+            "group": "Courier API",
+            "pages": [
+                "courier/overview",
+                "courier/quickstart",
+                "courier/how-it-works",
+                "courier/keys",
+                "courier/basics",
+                "courier/requests",
+                "courier/running-a-job",
+                "courier/problems",
+                "courier/positions",
+                "courier/riders-and-vehicles",
+                "courier/pay",
+                "courier/webhooks",
+                "courier/events",
+                "courier/practice",
+                "courier/limits",
+                "courier/errors",
+                "courier/common-mistakes",
+                "courier/going-live",
+                "courier/changelog"
+            ]
+        },
+        {
+            "group": "Courier API reference",
+            "pages": [
+                "api-reference/courier/account",
+                "api-reference/courier/jobs",
+                "api-reference/courier/stops",
+                "api-reference/courier/riders",
+                "api-reference/courier/vehicles",
+                "api-reference/courier/practice",
+                "api-reference/courier/objects"
+            ]
+        },
+        {
             "group": "API reference",
             "pages": [
                 "api-reference/api",

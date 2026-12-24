@@ -1,0 +1,569 @@
+---
+title: "Courier API: Stops"
+description: "Running a job: stops, pickup codes and proofs"
+---
+
+{/* Built from openapi/courier-api.yaml by scripts/build-courier-reference.mjs. Do not edit by hand. */}
+
+Running a job, one stop at a time, in order. Work on the job's `nextStopId`.
+
+**The life of a stop**
+1. `PENDING`: an earlier stop comes first.
+2. `EN_ROUTE`: the rider is on the way. Waysdrop sets it for you.
+3. `ARRIVED`: you called `arriveAtStop`.
+4. `COMPLETED`: done. The next stop becomes `EN_ROUTE`.
+
+Other ends: `FAILED` (you called `failStop`), `SKIPPED` (its packages were never collected), `CANCELLED` (removed).
+
+Base address `https://api.waysdrop.com`. Send your courier key in the `api-key` header. Every answer is `{ "success": true, "message", "data" }`; errors are in [Why did I get this error?](/courier/errors).
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/courier/stops/{stopId}/on-the-way` | [The rider is on the way](#the-rider-is-on-the-way) |
+| `POST /api/courier/stops/{stopId}/arrive` | [The rider arrived](#the-rider-arrived) |
+| `GET /api/courier/stops/{stopId}/pickup-code` | [The code the rider shows at a pickup](#the-code-the-rider-shows-at-a-pickup) |
+| `POST /api/courier/proofs` | [Upload a photo or signature](#upload-a-photo-or-signature) |
+| `POST /api/courier/stops/{stopId}/complete` | [Finish a stop](#finish-a-stop) |
+| `POST /api/courier/stops/{stopId}/fail` | [The stop could not be done](#the-stop-could-not-be-done) |
+
+## The rider is on the way
+
+**`POST /api/courier/stops/{stopId}/on-the-way`** · operation `startStop`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 60 a minute per key and rider | `Idempotency-Key` header |
+
+You rarely need this. Waysdrop does it when a job is accepted and when a stop is finished, so the stop in `nextStopId` is normally `EN_ROUTE` already. Calling it then changes nothing and answers normally.
+
+Use it when the stop's `actions` contain `START`.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+| `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
+| `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
+| `TRANSFER_IN_PROGRESS` | 409 | The riders are handing the job over in the app. | Wait until they finish or cancel it. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The `id` of one of the job's `stops`. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/on-the-way" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101"}'
+```
+
+**Answer** `200`
+
+`data` is [StopActionResult](/api-reference/courier/objects#stopactionresult).
+
+{/* contract: startStop */}
+```json
+{
+    "success": true,
+    "message": "On the way",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "PACKAGE_ASSIGNED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [
+                "ASSIGN"
+            ],
+            "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "status": "EN_ROUTE",
+                    "actions": [
+                        "ARRIVE",
+                        "FAIL"
+                    ]
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "status": "PENDING",
+                    "actions": []
+                }
+            ]
+        },
+        "returnStopIds": [],
+        "skippedStopIds": [],
+        "tripPay": null,
+        "tripPayReview": null
+    }
+}
+```
+
+## The rider arrived
+
+**`POST /api/courier/stops/{stopId}/arrive`** · operation `arriveAtStop`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 60 a minute per key and rider | `Idempotency-Key` header |
+
+Send where the rider is now. They must be within 300 metres of the stop. If the phone is unsure, up to 100 metres of `accuracyM` count in their favour. Calling it again when they already arrived is fine.
+
+Next: at a pickup, `getPickupCode`. At a drop-off, `completeStop`.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+| `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
+| `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
+| `TOO_FAR_FROM_STOP` | 422 | The rider is not at the stop, as far as we can tell. | Send a fresh location when they are within 300 m. `details.reason`: `TOO_FAR` (`details.distanceM` says how far), or `NOT_USED` (we could not trust this location). |
+| `TRANSFER_IN_PROGRESS` | 409 | The riders are handing the job over in the app. | Wait until they finish or cancel it. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The `id` of one of the job's `stops`. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+| `location` | [RiderLocation](/api-reference/courier/objects#riderlocation) | Yes | Where they are now. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/arrive" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101","location":{"lat":6.6018,"lon":3.3515,"accuracyM":12,"capturedAt":"2026-12-24T09:19:58.000Z","mocked":false}}'
+```
+
+**Answer** `200`
+
+`data` is [StopActionResult](/api-reference/courier/objects#stopactionresult).
+
+{/* contract: arriveAtStop */}
+```json
+{
+    "success": true,
+    "message": "Arrived",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "PACKAGE_ASSIGNED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [
+                "ASSIGN"
+            ],
+            "nextStopId": "0193b2f4-0000-7000-8000-00000000c001",
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "status": "ARRIVED",
+                    "actions": [
+                        "GET_PICKUP_CODE",
+                        "COMPLETE",
+                        "FAIL"
+                    ]
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "status": "PENDING",
+                    "actions": []
+                }
+            ]
+        },
+        "returnStopIds": [],
+        "skippedStopIds": [],
+        "tripPay": null,
+        "tripPayReview": null
+    }
+}
+```
+
+## The code the rider shows at a pickup
+
+**`GET /api/courier/stops/{stopId}/pickup-code`** · operation `getPickupCode`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 30 a minute per key and rider | nothing more |
+
+At a pickup the **rider shows** a code, and the person handing over scans or types it on their side. That finishes the pickup. You send nothing: wait for the `job.changed` webhook, or call `getJob` every 5 seconds until the stop is `COMPLETED`. In a practice job, play `sender_confirms_pickup`.
+
+Show it on that rider's screen only. Don't store it, log it or send it to the sender. The answer is never cached. The first call may also send the pickup contact their link to confirm.
+
+A stop that is not a pickup is `STOP_NOT_FOUND`.
+
+A job on a sorting route has no code here: `QR_NOT_COLLECTABLE` with reason `NOT_READY`. Waiting doesn't change that. `getJob` shows `appOnly: SORTING_ROUTE`, and the rider runs the job in the Waysdrop app.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `QR_NOT_COLLECTABLE` | 409 | There is no code to show now. | See `details.reason`: `NOT_ARRIVED` (arrive first), `NOT_READY` (wait), `ALREADY_COLLECTED` or `FINISHED` (read the job), `NO_PROOF_NEEDED` (call `completeStop`). |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+
+Any call can also give the errors in [Errors](/courier/errors).
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The `id` of one of the job's `stops`. |
+| `riderId` | string (uuid) | Yes | The rider who has the job and will show the code. |
+
+**Example**
+
+```bash cURL
+curl "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/pickup-code?riderId=0193b2f4-0000-7000-8000-00000000a101" \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+**Answer** `200`
+
+`data` is [PickupCode](/api-reference/courier/objects#pickupcode).
+
+{/* contract: getPickupCode */}
+```json
+{
+    "success": true,
+    "message": "Pickup code",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c001",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "code": "0482",
+        "qrText": "v1.ZXhhbXBsZS1ub3QtYS1yZWFsLWNvZGU.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": "2026-12-24T09:20:50.000Z",
+        "confirmBy": "CONTACT",
+        "linkSent": true
+    }
+}
+```
+
+## Upload a photo or signature
+
+**`POST /api/courier/proofs`** · operation `uploadProof`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 30 a minute per key and rider | `Idempotency-Key` header |
+
+One image for one stop, as `multipart/form-data`. Then send its `id` in `proofIds` of `completeStop`, within 24 hours. It works once, for that stop and rider.
+
+The image is private, and place data inside the file is removed. Up to 5 unused proofs per stop.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `PROOF_LIMIT_REACHED` | 409 | This stop already has 5 unused proofs. | Use the ones you have, or wait until they expire. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+| `UPLOAD_HEIC_UNSUPPORTED` | 415 | HEIC photos are not accepted. | Convert the photo to JPG and send it again. |
+| `UPLOAD_NOT_AN_IMAGE` | 415 | The file is not a JPG, PNG, WebP or AVIF image. | Send a different file. |
+| `UPLOAD_TOO_LARGE` | 413 | The file is over 9 MB. | Make it smaller and send it again. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Body** (`multipart/form-data`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+| `stopId` | string (uuid) | Yes | The stop it proves. |
+| `kind` | `PHOTO`, `SIGNATURE` | Yes | What the image is. |
+| `file` | string | Yes | The image: JPG, PNG, WebP or AVIF, up to 9 MB. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/proofs" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -F riderId=0193b2f4-0000-7000-8000-00000000a101 \
+  -F stopId=0193b2f4-0000-7000-8000-00000000c002 \
+  -F kind=PHOTO \
+  -F file=@photo.jpg
+```
+
+**Answer** `201`
+
+`data` is [Proof](/api-reference/courier/objects#proof).
+
+{/* contract: uploadProof */}
+```json
+{
+    "success": true,
+    "message": "Proof stored",
+    "data": {
+        "id": "0193b2f4-0000-7000-8000-00000000f001",
+        "kind": "PHOTO",
+        "stopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+        "expiresAt": "2026-12-25T10:18:00.000Z"
+    }
+}
+```
+
+## Finish a stop
+
+**`POST /api/courier/stops/{stopId}/complete`** · operation `completeStop`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 20 a minute per key and rider | `Idempotency-Key` header |
+
+**At a drop-off or return:** with `codeRequired: true`, ask the receiver for their 4-digit code and send it in `code`. A photo, signature and the receiver's name can go with it; they never replace the code. With `codeRequired: false`, send no code.
+
+**At a pickup:** with `codeRequired: true` you don't call this; the sender confirms the rider's code (`getPickupCode`). Only if nobody there can, send one `PHOTO` proof and `photoFallback`: the pickup goes ahead and Waysdrop staff look at it later. With `codeRequired: false`, call this with just the location.
+
+The rider must be at the stop, as for `arriveAtStop`. Wrong codes are counted per stop, here and in the app together: after 5 the stop is locked for a while and the receiver gets a new code. Finishing a finished stop is fine.
+
+Next: `job.nextStopId`. Null means the job is over.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `CODE_INVALID` | 422 | The code is missing or wrong. | Ask the receiver again. `details.attemptsLeft` tries are left (null when no code was sent). |
+| `CODE_LOCKED` | 423 | Too many wrong codes for this stop. | Wait `details.retryAfterSeconds` seconds, then ask the receiver for their newest code. |
+| `CODE_UNAVAILABLE` | 503 | The receiver had no working code, so a new one was just sent. | Ask the receiver for the new code and send it. |
+| `COLLECTION_CONFIRM_REQUIRED` | 409 | This pickup is finished by the sender confirming the rider's code, not by this call. | Show the code from `getPickupCode`, or send `photoFallback` if nobody can confirm. |
+| `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
+| `POD_UNPAID` | 409 | The receiver has not paid yet. | Ask them to pay with their own link. Try again when `collect.status` is `PAID`. |
+| `PROOF_NOT_FOUND` | 404 | A proof is unknown, used, older than 24 hours, or for another stop or rider. | Upload it again with `uploadProof`. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+| `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
+| `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
+| `TOO_FAR_FROM_STOP` | 422 | The rider is not at the stop, as far as we can tell. | Send a fresh location when they are within 300 m. `details.reason`: `TOO_FAR` (`details.distanceM` says how far), or `NOT_USED` (we could not trust this location). |
+| `TRANSFER_IN_PROGRESS` | 409 | The riders are handing the job over in the app. | Wait until they finish or cancel it. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The `id` of one of the job's `stops`. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+| `location` | [RiderLocation](/api-reference/courier/objects#riderlocation) | Yes | Where the rider is now. |
+| `code` | string | No | The receiver's 4 digits. Required at a drop-off or return with `codeRequired: true`. Do not send it at a pickup. Keep it as text: `0482` is a real code. Pattern `^[0-9]{4}$`. |
+| `proofIds` | array of string (uuid) | No | Up to one photo and one signature from `uploadProof`. Optional, except with `photoFallback` (one photo). 1 to 2 items, no repeats. |
+| `receiverName` | string | No | Who took it. Optional. Drop-offs and returns only. 1 to 120 characters. |
+| `photoFallback` | [PhotoFallback](/api-reference/courier/objects#photofallback) | No | Only at a pickup, when nobody can confirm the code. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/complete" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101","location":{"lat":6.5095,"lon":3.3711,"accuracyM":12,"capturedAt":"2026-12-24T10:19:58.000Z","mocked":false},"code":"1234","proofIds":["0193b2f4-0000-7000-8000-00000000f001"],"receiverName":"Bola Example"}'
+```
+
+**Answer** `200`
+
+`data` is [StopActionResult](/api-reference/courier/objects#stopactionresult).
+
+{/* contract: completeStop */}
+```json
+{
+    "success": true,
+    "message": "Stop completed",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "DELIVERED",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [],
+            "nextStopId": null,
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "status": "COMPLETED",
+                    "actions": []
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "status": "COMPLETED",
+                    "actions": []
+                }
+            ]
+        },
+        "returnStopIds": [],
+        "skippedStopIds": [],
+        "tripPay": null,
+        "tripPayReview": null
+    }
+}
+```
+
+## The stop could not be done
+
+**`POST /api/courier/stops/{stopId}/fail`** · operation `failStop`
+
+| Permission | Limit | Needs |
+| --- | --- | --- |
+| `jobs:run` | 20 a minute per key and rider | `Idempotency-Key` header |
+
+**At a drop-off** the rider must have arrived, still be there and have waited 5 minutes (no wait for `UNSAFE`). The location you send must be under 2 minutes old. `details.refusal` (`StopFailRefusal`) says what is missing.
+
+**At a pickup** the rider can report it before or after arriving; `RECIPIENT_UNREACHABLE` only after.
+
+**A last wait of 10 minutes** starts for `RECIPIENT_UNREACHABLE`, and for a pickup where the rider had arrived (except `UNSAFE`). The stop then has `graceEndsAt` (see `getJob`), and stays `ARRIVED`. Until that time it can still be completed; after it, it fails by itself and you get `job.changed`. Reporting it again during the wait is `STOP_TRANSITION_CONFLICT` with `details.graceEndsAt`.
+
+A failed drop-off adds a `RETURN` stop: take the goods back. A failed pickup skips the drop-offs that needed it, and ends the job (`CANCELLED`) when nothing is left. A return can't fail: contact support.
+
+**Pay for a failed pickup.** The trip can still earn pay. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before we pay it. We can also check other trips. While they check, `tripPay` is null and `tripPayReview` is:
+```
+{ "status": "UNDER_REVIEW", "amount": { "amountMinor": "50000", "currency": "NGN" } }
+```
+You see it in this answer when the pickup fails at once, and always on the stop in `getJob`, also after the job is over. You need to do nothing: `job.changed` comes when it is `APPROVED` (paid, and `tripPay` is filled in) or `REJECTED` (not paid). This check is not needed when the rider had the Waysdrop app open at the pickup.
+
+**Permission:** `jobs:run`.
+
+**Errors to handle**
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
+| `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
+| `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
+| `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+| `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
+| `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
+| `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
+| `TOO_FAR_FROM_STOP` | 422 | The rider is not at the stop, as far as we can tell. | Send a fresh location when they are within 300 m. `details.reason`: `TOO_FAR` (`details.distanceM` says how far), or `NOT_USED` (we could not trust this location). |
+| `TRANSFER_IN_PROGRESS` | 409 | The riders are handing the job over in the app. | Wait until they finish or cancel it. |
+
+Any call can also give the errors in [Errors](/courier/errors), and a write the `Idempotency-Key` ones.
+
+**Path and query**
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stopId` | string (uuid) | Yes | The `id` of one of the job's `stops`. |
+
+**Body** (`application/json`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `riderId` | string (uuid) | Yes | The rider this is about. Required: we never guess it from the key. |
+| `location` | [RiderLocation](/api-reference/courier/objects#riderlocation) | Yes | Where the rider is now. |
+| `reason` | [StopFailReason](/api-reference/courier/objects#stopfailreason) | Yes | What happened. |
+| `note` | string | No | More about it. Optional. Up to 280 characters. |
+
+**Example**
+
+```bash cURL
+curl -X POST "https://api.waysdrop.com/api/courier/stops/0193b2f4-0000-7000-8000-00000000c001/fail" \
+  -H "api-key: $WAYSDROP_COURIER_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"riderId":"0193b2f4-0000-7000-8000-00000000a101","location":{"lat":6.5095,"lon":3.3711,"accuracyM":12,"capturedAt":"2026-12-24T10:19:58.000Z","mocked":false},"reason":"RECIPIENT_UNREACHABLE","note":"No answer after three calls"}'
+```
+
+**Answer** `200`
+
+`data` is [StopActionResult](/api-reference/courier/objects#stopactionresult).
+
+{/* contract: failStop */}
+```json
+{
+    "success": true,
+    "message": "Failure recorded",
+    "data": {
+        "stopId": "0193b2f4-0000-7000-8000-00000000c002",
+        "job": {
+            "jobId": "0193b2f4-0000-7000-8000-00000000d001",
+            "status": "IN_TRANSIT",
+            "riderId": "0193b2f4-0000-7000-8000-00000000a101",
+            "actions": [],
+            "nextStopId": "0193b2f4-0000-7000-8000-00000000c002",
+            "stops": [
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c001",
+                    "kind": "PICKUP",
+                    "status": "COMPLETED",
+                    "actions": []
+                },
+                {
+                    "id": "0193b2f4-0000-7000-8000-00000000c002",
+                    "kind": "DROPOFF",
+                    "status": "ARRIVED",
+                    "actions": [
+                        "COMPLETE",
+                        "FAIL"
+                    ]
+                }
+            ]
+        },
+        "returnStopIds": [],
+        "skippedStopIds": [],
+        "tripPay": null,
+        "tripPayReview": null
+    }
+}
+```
+

@@ -1,0 +1,71 @@
+---
+title: "Keys and permissions"
+description: "Make a key, choose what it may do, replace it safely, and get live access"
+---
+
+A key is your system's password. It starts with `wsc_test_` or `wsc_live_`, and belongs to your courier company. Send it in the `api-key` header of every call:
+
+```bash
+curl https://api.waysdrop.com/api/courier/me \
+  -H "api-key: $WAYSDROP_COURIER_KEY"
+```
+
+## Make a key
+
+Only the **owner** of the company can make, change or turn off keys, on the courier website under **API**. No call of this API can do it.
+
+The owner chooses:
+
+| Choice | Rules |
+| --- | --- |
+| Name | 1 to 60 characters. Say which system uses it |
+| Test or live | Cannot change later |
+| Permissions | See below. Give a key only what its system needs |
+| Addresses | Optional: up to 20 internet addresses or ranges that may use the key |
+| End date | Optional, up to 5 years. For a live key we suggest 12 months |
+
+**The key is shown once.** Save it in your secret store. If you lose it, replace it. A company can have 5 working test keys and 5 working live keys.
+
+The owner can see a list of what each key did, search it by `correlationId` (on every answer), and gets an email when a live key is made, changed or turned off, and 14 days before a live key ends.
+
+## Permissions
+
+| Permission | Lets the key |
+| --- | --- |
+| `jobs:read` | Read requests and jobs |
+| `jobs:respond` | Accept, decline and choose the rider (also make and play practice jobs) |
+| `jobs:run` | Run stops, pickup codes and proofs |
+| `riders:manage` | Read, invite, change and remove riders |
+| `vehicles:manage` | Read, add, change and remove vehicles |
+| `location:write` | Send riders' positions |
+
+Every key can call `GET /api/courier/me`. A call without the permission answers `403` `API_KEY_SCOPE_REQUIRED`, with `details.scope` (the one missing) and `details.keyScopes` (what the key has).
+
+**No key can withdraw, send or spend money, or see bank details.** Finishing a job pays the company as it does in the app.
+
+## Rules for keys
+
+- **Keep keys on your server.** A call that looks like it comes from a web page is refused with `SECRET_KEY_IN_BROWSER`, whatever the key may do. Replace a key that was in a web page or an app.
+- **Never put a key in a web address.** It is saved in logs. Such a call is refused with `API_KEY_IN_URL`: replace the key.
+- **Use the `api-key` header**, not `Authorization`.
+- A merchant or store key (`wsp_…`) does not work here, and a courier key works nowhere else.
+- A key stops working when its owner no longer owns the company.
+
+## Replace a key
+
+The owner presses replace. You get a new key with the same name, permissions and addresses, and the old one keeps working for up to 7 days (24 hours unless you choose). Put the new one in your system, then turn the old one off.
+
+Turn a key off at once if it may have leaked. It stops at the next call.
+
+## Live access
+
+A test key needs no approval. For real jobs:
+
+1. The owner presses **Ask for live access** under API.
+2. Waysdrop checks the company once. The company must be verified.
+3. When approved, the owner makes a live key.
+4. The owner adds a **live** [webhook address](/courier/webhooks).
+
+`GET /api/courier/me` shows where you are in `liveAccess`: `NOT_REQUESTED`, `REQUESTED` or `APPROVED`. If Waysdrop says no, the website shows why, and the owner can ask again. A company that is suspended, closed or paused gets `403` `COMPANY_NOT_ACTIVE`, on test and live keys.
+
+Going live changes only the key in your code. See the [checklist](/courier/going-live).
