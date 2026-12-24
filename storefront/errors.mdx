@@ -106,7 +106,7 @@ const client = new WaysdropClient({
 
 ## Your API key
 
-These can come from any route. `details.nextStep` says what to do, in words you can log.
+These can come from any route. `details.nextStep` says what to do, in words you can log. The same codes apply on [every API](/get-started/errors#api-key-errors).
 
 | Status | Code | Cause | Fix |
 | --- | --- | --- | --- |
@@ -144,32 +144,24 @@ Every one is a `429`.
 | --- | --- | --- |
 | `RATE_LIMITED` | The [requests a minute](/storefront/basics#limits) from your server's IP address (`details.max`) | `Retry-After`, also in `details.retryAfterSeconds` |
 | `QUOTA_EXCEEDED` | Your key's quota. `details.quota` has `limit`, `remaining` and `resetAt` | Until `details.quota.resetAt` |
-| `QUOTE_RATE_LIMITED` | 120 quotes a minute for one key. Quote when the bag changes, not on every key press | One minute |
-| `PROMO_RATE_LIMITED` | Too many different discount codes. Someone may be guessing codes on your site: limit tries for each shopper | Ten minutes |
-| `LOGIN_RATE_LIMITED` | [Too many sign-in codes or guesses](/storefront/sign-in#limits-on-codes) | Minutes to a day, by which limit it was |
-| `PRICE_OFFER_LIMIT` | Too many price offers (`details.limit`) | [See the limits](/storefront/price-offers#why-was-it-refused) |
+| `QUOTE_RATE_LIMITED` | 120 quotes a minute for one key. Quote when the bag changes, not on every key press | `Retry-After`, a minute at most |
+| `PROMO_RATE_LIMITED` | Too many different discount codes. Someone may be guessing codes on your site: limit tries for each shopper | `Retry-After`, ten minutes at most |
+| `LOGIN_RATE_LIMITED` | [Too many sign-in codes or guesses](/storefront/sign-in#limits-on-codes) | `Retry-After` when we know the wait: from minutes to a day |
+| `PRICE_OFFER_LIMIT` | Too many price offers (`details.limit`, [the limits](/storefront/price-offers#why-was-it-refused)) | `Retry-After` when we know the wait |
 
-`RATE_LIMITED` and `QUOTA_EXCEEDED` send a `Retry-After` header. **The other four do not**, so do not build on the header alone.
+When we know the wait, it is in the `Retry-After` header and in `details.retryAfterSeconds`. Some limits have no fixed wait and send neither: then wait 1 second, then 2, 4, 8, with a little randomness, and do not build on the header alone.
 
 ## When the problem is on our side
 
 | Status | Code | What happened | What to do |
 | --- | --- | --- | --- |
-| 503 | `SERVICE_BUSY` | We could not check your key, or could not check or change a shopper's sign-in | Wait `Retry-After` seconds and try again. Keep your key and the shopper token: neither is wrong. A sign-out that answers this is not done yet. If a sign-in code is then refused, send a new one |
-| 503 | `MAINTENANCE` | Waysdrop is under maintenance | Wait `Retry-After` seconds |
+| 503 | `SERVICE_BUSY` | We could not check your key, send a sign-in code, or check or change a shopper's sign-in | Wait `Retry-After` seconds and try again. Keep your key and the shopper token: neither is wrong. A sign-out that answers this is not done yet. If a sign-in code is then refused, send a new one |
+| 503 | `MAINTENANCE` | Waysdrop is under maintenance, or is read-only for planned work (then only writes are refused) | Wait `Retry-After` seconds, then send the same request again, with the same idempotency key |
 | 503 | `MAPS_UPSTREAM_UNAVAILABLE` | The address could not be looked up | Try again shortly |
-
-While Waysdrop is read-only for planned work, writes answer `400` with the message "Server is currently in read-only mode. Please check back later." Try again later, with the same key.
 
 ## Errors without a code
 
-Very few errors have no `details.code`. Use the status:
-
-| Status | When | What to do |
-| --- | --- | --- |
-| `429` | Sending a sign-in code: "Too many verification codes requested" | Wait before you send another |
-| `503` | Sending a sign-in code: "Verification codes are unavailable right now" | Try again shortly. An email sign-in can still read orders |
-| `500`, `502`, `504` | Something failed on our side | Try again, a little later each time. Send the `correlationId` to support if it stays |
+Only an unexpected failure on our side has no `details.code`: `500`, `502` or `504`. Try again, a little later each time, with the same idempotency key on a write. Send the `correlationId` to support if it stays.
 
 ## Every code
 
@@ -217,7 +209,7 @@ Very few errors have no `details.code`. Use the status:
 | 409, 422 | `POD_UNAVAILABLE` | Pay on delivery is not possible | Order without `payOnDelivery` |
 | 422 | `PAYMENT_UNAVAILABLE` | This order cannot be paid this way, for example the total is under the smallest payment. No payment is taken | Change the bag or try later, with a **new** key |
 | 503 | `PAYMENT_START_FAILED` | The order was kept, the payment page did not open | Same request, **same key** |
-| 429 | `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | See [limits](#limits-and-quota) | Wait |
+| 429 | `QUOTE_RATE_LIMITED`, `PROMO_RATE_LIMITED` | See [limits](#limits-and-quota) | Wait `Retry-After` seconds |
 
 ### Reading orders and returns
 

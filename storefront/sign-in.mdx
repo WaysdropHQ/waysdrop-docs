@@ -317,10 +317,8 @@ It includes orders they placed at your store in the Waysdrop app. Orders at othe
 | `403 PASSWORD_LOGIN_REQUIRED` | The account holds money, is a staff account or changed its number lately, so a code alone is not enough | Ask them to order in the Waysdrop app |
 | `403 ACCOUNT_BANNED`, `ACCOUNT_UNAVAILABLE` | Waysdrop does not serve this account | They contact Waysdrop support |
 | `403 STORE_NOT_TRADING` | Your store is suspended or switched off | Contact Waysdrop support |
-| `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait. Do not retry in a loop |
-| `503 SERVICE_BUSY` | We could not check or save the sign-in | Wait `Retry-After` seconds. If the code is then refused, send a new one |
-
-Sending a code can also answer `429` or `503` with [no code](/storefront/errors#errors-without-a-code): wait, then try again.
+| `429 LOGIN_RATE_LIMITED` | Too many codes (see below) | Wait, for `Retry-After` seconds when it is sent. Do not retry in a loop |
+| `503 SERVICE_BUSY` | We could not send the code, or check or save the sign-in | Wait `Retry-After` seconds. If a code is then refused, send a new one. An email sign-in can still read orders when text messages cannot be sent |
 
 ## Limits on codes
 

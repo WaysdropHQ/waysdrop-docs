@@ -53,7 +53,7 @@ Every error looks like this:
 - **`correlationId`** names this one request. It is also in the `X-Correlation-Id` header of every answer. Log it, and send it to support when you ask for help.
 - **A wrong field** is `400 VALIDATION_FAILED`, and `details.errors` lists each problem as `{ field, message }`.
 - **A refused key or limit** also carries `details.nextStep`: what to do, in plain words.
-- **A very few errors have no code.** [Use the status for those](/storefront/errors#errors-without-a-code).
+- **Only an unexpected failure (`500`, `502`, `504`) has no code.** [Use the status for those](/storefront/errors#errors-without-a-code).
 
 [Every error, with its cause and fix](/storefront/errors).
 
@@ -148,7 +148,7 @@ Three more limits count **across all your servers** and have their own codes:
 | `PROMO_RATE_LIMITED` | 60 different discount codes in 10 minutes for one API key |
 | `LOGIN_RATE_LIMITED` | [Sign-in codes](/storefront/sign-in#limits-on-codes) |
 
-**When you get a `429`:** wait the number of seconds in `Retry-After`, then try again. The [limits with their own code](/storefront/errors#limits-and-quota) send no such header: wait as long as the table there says, or 1 second, then 2, 4, 8, with a little randomness, so all your servers do not retry at the same moment.
+**When you get a `429`:** wait the number of seconds in `Retry-After`, then try again. It is sent, also as `details.retryAfterSeconds`, when we know the wait. When it is missing, wait 1 second, then 2, 4, 8, with a little randomness, so all your servers do not retry at the same moment. [Each limit](/storefront/errors#limits-and-quota).
 
 Your plan also has a quota for a longer period. Past it, you get `429 QUOTA_EXCEEDED` with `details.quota` (`limit`, `remaining`, `resetAt`).
 
