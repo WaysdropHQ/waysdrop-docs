@@ -1440,9 +1440,19 @@ Allowed callback origins include `localhost:3000`, `localhost:3001`, `api-dashbo
 ```
 
 - `charge_amount` and `charge_currency`: what the customer pays.
-- `credit`: what your wallet gets. `minor` is a whole number of the currency's smallest unit, as text, so `"500000"` is NGN 5,000.00. It can differ from the charge, for example when the provider cannot charge in your wallet's currency. `null` when the amount is finer than the smallest unit.
+- `credit`: what your wallet gets. `minor` is a whole number of the currency's smallest unit, as text, so `"500000"` is NGN 5,000.00. It can differ from the charge, for example when the provider cannot charge in your wallet's currency. When the currencies differ, a payment in full within one hour of opening the page gets exactly this amount, whatever the exchange rate does. Later, it gets the value on arrival, never more. A part payment gets the same share. `null` when the amount is finer than the smallest unit.
 
 **`422 PAYMENT_UNAVAILABLE`** (`details.code`): we cannot take a card or bank transfer into a wallet in this currency yet. Trying again does not help. Nothing was saved, so you can use the same reference later.
+
+**`422 TOP_UP_OVER_MAXIMUM`** (`details.code`): the customer would pay in another currency than your wallet's, and the amount is above the current maximum for one such payment. Read the maximum from `details.maximum`, because it can change:
+
+- `credit`: in your wallet's currency
+- `charge`: in the currency the customer pays
+- `usd`: in US dollars
+
+Each is `{ minor, currency }`. Ask for that much or less. Nothing was saved, so you can use the same reference. Payments in your wallet's own currency have no maximum.
+
+**`400 VALIDATION_FAILED`** naming `amount`: it has more decimals than its currency, or more than two.
 
 Redirect the customer to `checkout_url` or `authorization_url`. Store `reference` (and your `merchantReference`) to reconcile the **`payment.received`** webhook.
 
